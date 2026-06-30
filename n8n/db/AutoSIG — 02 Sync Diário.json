@@ -1,0 +1,1235 @@
+{
+  "name": "AutoSIG — 02 Sync Diário",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * *"
+            }
+          ]
+        }
+      },
+      "id": "4ef4c864-4304-451a-9ed8-440d6e31b0cd",
+      "name": "Trigger Diário 02:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "394729ed-7f8b-4036-8f8a-15f9a83a153a",
+      "name": "Inicializar",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/usuarios?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "3eeb3976-2aac-442c-8a5f-0a6829d20c4c",
+      "name": "Supabase: GET usuarios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        224
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'usuarios' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','email','nome','perfil','curso','ativo','ultimo_login','criado_em','atualizado_em','funcao'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.usuarios(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'usuarios' } }];"
+      },
+      "id": "1f328c65-b74d-4fcd-804b-77f39cdf5900",
+      "name": "Code: UPSERT usuarios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "6e498507-5e4c-4c11-b259-4308175be892",
+      "name": "PG: UPSERT usuarios",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        224
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0e828fe-bda7-4496-bc52-ea9176a154e5",
+      "name": "Supabase: GET requerimentos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        432
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'requerimentos' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','aluno_id','nome_aluno','matricula','cpf','curso','email','telefone','status','tipo_requerimento','numero_processo','payload_json','sumario_ia','sumario_ia_em','sumario_ia_modelo','decisao_final','decisao_final_por','decisao_final_em','decisao_final_nota','criado_em','atualizado_em'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.requerimentos(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'requerimentos' } }];"
+      },
+      "id": "6687e0d1-fb78-4154-af1e-1b7d283327a0",
+      "name": "Code: UPSERT requerimentos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "01f85790-c422-451e-bcb7-66b65db56419",
+      "name": "PG: UPSERT requerimentos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        496,
+        432
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/validacoes?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "67ed6da0-2e93-4c86-8e5c-4a15cb343e79",
+      "name": "Supabase: GET validacoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        624
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'validacoes' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','requerimento_id','indice','tipo','ufsc_codigo','ufsc_nome','justificativa','decisao','decisao_por','decisao_em','decisao_observacao','ia_veredicto','ia_confianca','ia_payload','criado_em'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.validacoes(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'validacoes' } }];"
+      },
+      "id": "cb2671c1-b2f2-48e2-bb1a-bff4f330e045",
+      "name": "Code: UPSERT validacoes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "54b800ec-cb62-42ed-ac07-aa3f5c57a628",
+      "name": "PG: UPSERT validacoes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        624
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/disciplinas_cursadas?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "5db5655e-0bfb-4f32-8929-1be5c4991ea9",
+      "name": "Supabase: GET disciplinas_cursadas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        832
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'disciplinas_cursadas' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','validacao_id','codigo','nome','instituicao','carga_horaria','creditos','ementa','criado_em'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.disciplinas_cursadas(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'disciplinas_cursadas' } }];"
+      },
+      "id": "a9725b01-5d0a-4fef-807c-e2f5ac619a4d",
+      "name": "Code: UPSERT disciplinas_cursadas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "e0257d58-97eb-458b-86b5-01804001eb59",
+      "name": "PG: UPSERT disciplinas_cursadas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        832
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/anexos?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "032a5f70-f615-408b-8918-27c3c6876776",
+      "name": "Supabase: GET anexos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        1024
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'anexos' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','requerimento_id','categoria','nome_original','mime_type','tamanho_bytes','storage_path','hash_sha256','enviado_por','enviado_em'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.anexos(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'anexos' } }];"
+      },
+      "id": "4b0a5a18-6145-4b5c-b1f1-38a6c95adcf0",
+      "name": "Code: UPSERT anexos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1024
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "2cc93cf1-46f1-42da-b737-3faa9a492f65",
+      "name": "PG: UPSERT anexos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1024
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/eventos_auditoria?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "c8223211-53d1-4948-b280-ab6341306992",
+      "name": "Supabase: GET eventos_auditoria",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        1232
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'eventos_auditoria' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','requerimento_id','usuario_id','tipo_evento','descricao','detalhes','ip_origem','criado_em'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},${e(r.id)},NOW(),'supabase')`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO workflow.eventos_auditoria(${c.join(',')},supabase_id,sincronizado_em,origem) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'eventos_auditoria' } }];"
+      },
+      "id": "5e3b5747-1a58-4ea7-a5a3-08466ad2b0c8",
+      "name": "Code: UPSERT eventos_auditoria",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "051e1f66-9732-4ab3-a7ce-3e06288cf359",
+      "name": "PG: UPSERT eventos_auditoria",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1232
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/curriculos?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "0fa27906-22e9-4a20-b785-b7cb7513e1fb",
+      "name": "Supabase: GET curriculos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        1424
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'curriculos' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','codigo','curriculo_codigo','nome','campus','habilitacao','titulacao','diplomado_em','objetivo','periodo_min_semestres','periodo_max_semestres','carga_horaria_ufsc_ha','carga_horaria_cne_h','carga_horaria_estagio_ha','aulas_semanais_min','aulas_semanais_max','coordenador','telefone','ativo','updated_at','updated_by'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},NOW())`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO referencia.curriculos(${c.join(',')},sincronizado_em) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'curriculos' } }];"
+      },
+      "id": "f0b4b130-6af8-4647-934f-090e3503741e",
+      "name": "Code: UPSERT curriculos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1424
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "625f7134-3d04-4e03-94a9-1197b18e812b",
+      "name": "PG: UPSERT curriculos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1424
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/curriculo_disciplinas?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "13056696-30fe-48e7-9aad-c8fad450ff8b",
+      "name": "Supabase: GET curriculo_disciplinas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        1632
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nif (!rows.length) return [{ json: { sql: 'SELECT 1', count: 0, tabela: 'curriculo_disciplinas' } }];\nconst e = v => { if (v === null || v === undefined) return 'NULL'; if (typeof v === 'object') return `'${JSON.stringify(v).replace(/'/g, \"''\")}'::jsonb`; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return `'${String(v).replace(/'/g, \"''\")}'`; };\nconst c = ['id','curriculo_id','curriculo_codigo','curso_codigo','codigo','nome','tipo','tipo_raw','carga_horaria_ha','aulas_semanais','fase','ementa','equivalentes','pre_requisitos','pre_ch','ativo','updated_at'];\nconst vals = rows.map(r => `(${c.map(k => e(r[k])).join(',')},NOW())`).join(',\\n');\nconst upd = c.filter(k => k !== 'id').map(k => `${k}=EXCLUDED.${k}`).join(',');\nreturn [{ json: { sql: `INSERT INTO referencia.curriculo_disciplinas(${c.join(',')},sincronizado_em) VALUES ${vals} ON CONFLICT(id) DO UPDATE SET ${upd},sincronizado_em=NOW()`, count: rows.length, tabela: 'curriculo_disciplinas' } }];"
+      },
+      "id": "245e5dd2-3e84-485b-9fe8-0befcf7999d5",
+      "name": "Code: UPSERT curriculo_disciplinas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1632
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "f566fa0b-ded3-4e48-9f5a-45f3d69698b3",
+      "name": "PG: UPSERT curriculo_disciplinas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1632
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?status=eq.concluido&select=id",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "ebb3dc34-a5e8-4f86-a19e-fe114a5de797",
+      "name": "Supabase: GET Concluídos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        1840
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nconst ids = rows.map(r => r.id).filter(Boolean);\nreturn [{ json: { ids, idsStr: ids.join(','), count: ids.length } }];"
+      },
+      "id": "daddead0-ef4e-4a09-a996-1777b1a09346",
+      "name": "Code: Preparar IDs Concluídos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1840
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d5fdaf56-1e89-4eb5-bbae-8b5f25c47efa",
+      "name": "IF: Tem Concluídos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1840
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT supabase_id FROM workflow.requerimentos WHERE supabase_id = ANY(ARRAY[{{ $json.idsStr }}]::bigint[])",
+        "options": {}
+      },
+      "id": "69cc12b1-dcbe-47d5-aa94-ea36dc0e3fdc",
+      "name": "PG: Verificar no Arquivo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1728
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const pgRows = $input.all().map(i => i.json);\nconst verifiedIds = pgRows.map(r => Number(r.supabase_id));\nconst prepNode = $('Code: Preparar IDs Concluídos').first().json;\nconst allIds = prepNode.ids.map(Number);\nconst errorIds = allIds.filter(id => !verifiedIds.includes(id));\nreturn [{ json: { verified: verifiedIds, verifiedStr: verifiedIds.join(','), errors: errorIds, countVerified: verifiedIds.length, countErrors: errorIds.length } }];"
+      },
+      "id": "a8ad9f43-a93e-4c3a-a629-8a55f65fcdc0",
+      "name": "Code: Separar Verificados / Erros",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        1728
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.countVerified }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11dd38d9-06fb-4f23-b7f5-98953944d69e",
+      "name": "IF: Tem Verificados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1728
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/anexos?requerimento_id=in.({{ $json.verifiedStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c917c73a-d9f4-4e34-965a-c840b324b224",
+      "name": "HTTP: DELETE anexos (concluídos)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1504,
+        1712
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "db852b28-8c8b-471e-8e0a-b9d1d985c6e7",
+      "name": "Sem Verificados",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1456,
+        1920
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "4bb74de7-5e05-4f96-9c16-d4f5c4e42b60",
+      "name": "Sem Concluídos",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        720,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const start = new Date($('Inicializar').first().json.start_time);\nconst duracao = Math.round((new Date() - start) / 1000);\nlet anexosDeletados = 0, erros = 0;\ntry { const sep = $('Code: Separar Verificados / Erros').first().json; anexosDeletados = sep.countVerified || 0; erros = sep.countErrors || 0; } catch(e) {}\nreturn [{ json: { duracao_segundos: duracao, anexos_deletados: anexosDeletados, erros_encontrados: erros, status: erros > 0 ? 'atencao' : 'ok' } }];"
+      },
+      "id": "0228626d-fcf3-4aa0-8957-231884f7d126",
+      "name": "Code: Preparar Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        1840
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO controle.sync_log (executado_em, duracao_segundos, requerimentos_deletados, erros_encontrados, status) VALUES (NOW(), {{ $json.duracao_segundos }}, {{ $json.anexos_deletados }}, {{ $json.erros_encontrados }}, '{{ $json.status }}')",
+        "options": {}
+      },
+      "id": "76a046bf-59a2-49f0-a865-63e8812bc3fb",
+      "name": "PG: Salvar sync_log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        1840
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const log = $('Code: Preparar Log').first().json;\nconst data = new Date().toLocaleDateString('pt-BR');\nconst icon = log.status === 'ok' ? '✅' : '⚠️';\nlet errosHtml = '';\ntry { const sep = $('Code: Separar Verificados / Erros').first().json; if (sep.errors?.length) errosHtml = `<p><b>⚠️ IDs não encontrados no PostgreSQL (anexos NÃO deletados):</b></p><ul>${sep.errors.map(id => `<li>ID ${id}</li>`).join('')}</ul>`; } catch(e) {}\nconst html = `<h2>${icon} AutoSIG — Sync Diário — ${data}</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><td><b>Status</b></td><td>${log.status === 'ok' ? 'Tudo certo' : 'Atenção'}</td></tr><tr><td><b>Duração</b></td><td>${log.duracao_segundos}s</td></tr><tr><td><b>Anexos de concluídos removidos do Supabase</b></td><td>${log.anexos_deletados} requerimentos</td></tr><tr><td><b>Erros de verificação</b></td><td>${log.erros_encontrados}</td></tr></table>${errosHtml}<p style='color:#888;font-size:12px'>⚠️ A purga completa dos requerimentos concluídos é feita pelo workflow <b>03 Purga Semestral</b>.<br>Sync executado automaticamente às 02:00.</p>`;\nreturn [{ json: { html, subject: `${icon} AutoSIG — Sync Diário ${data}` } }];"
+      },
+      "id": "f0fbee42-d869-4400-880b-33eaaed69608",
+      "name": "Code: Montar Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        1840
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "central.autosig@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "1710a11e-86af-4fd6-bf0e-a75b6d4461ae",
+      "name": "Gmail: Relatório Diário",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        1840
+      ],
+      "webhookId": "731dcd27-3559-49bf-8030-b5d74347dd55",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ttHNqSUtrv2IFxIv",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Trigger Diário 02:00": {
+      "main": [
+        [
+          {
+            "node": "Inicializar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inicializar": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET usuarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET usuarios": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT usuarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT usuarios": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT usuarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT usuarios": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET requerimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET requerimentos": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT requerimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT requerimentos": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT requerimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT requerimentos": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET validacoes": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT validacoes": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT validacoes": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET disciplinas_cursadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET disciplinas_cursadas": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT disciplinas_cursadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT disciplinas_cursadas": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT disciplinas_cursadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT disciplinas_cursadas": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET anexos": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT anexos": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT anexos": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET eventos_auditoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET eventos_auditoria": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT eventos_auditoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT eventos_auditoria": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT eventos_auditoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT eventos_auditoria": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET curriculos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET curriculos": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT curriculos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT curriculos": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT curriculos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT curriculos": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET curriculo_disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET curriculo_disciplinas": {
+      "main": [
+        [
+          {
+            "node": "Code: UPSERT curriculo_disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: UPSERT curriculo_disciplinas": {
+      "main": [
+        [
+          {
+            "node": "PG: UPSERT curriculo_disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: UPSERT curriculo_disciplinas": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET Concluídos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET Concluídos": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar IDs Concluídos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar IDs Concluídos": {
+      "main": [
+        [
+          {
+            "node": "IF: Tem Concluídos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tem Concluídos?": {
+      "main": [
+        [
+          {
+            "node": "PG: Verificar no Arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Concluídos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: Verificar no Arquivo": {
+      "main": [
+        [
+          {
+            "node": "Code: Separar Verificados / Erros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Separar Verificados / Erros": {
+      "main": [
+        [
+          {
+            "node": "IF: Tem Verificados?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tem Verificados?": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE anexos (concluídos)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Verificados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE anexos (concluídos)": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem Verificados": {
+      "main": [
+        []
+      ]
+    },
+    "Code: Preparar Log": {
+      "main": [
+        [
+          {
+            "node": "PG: Salvar sync_log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: Salvar sync_log": {
+      "main": [
+        [
+          {
+            "node": "Code: Montar Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Montar Email": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Relatório Diário",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "015d6ea5-3511-4a33-aa97-bc40a40f896f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f2db678a49916d695315f288bc9c208949bdfa17effed72f7d97aac6d880d0b"
+  },
+  "id": "811PVKMK1872A8Jx",
+  "tags": [
+    {
+      "name": "AutoSIG",
+      "id": "M3y8iYUb46spy8hK",
+      "updatedAt": "2026-06-29T21:37:26.654Z",
+      "createdAt": "2026-06-29T21:37:26.654Z"
+    }
+  ]
+}

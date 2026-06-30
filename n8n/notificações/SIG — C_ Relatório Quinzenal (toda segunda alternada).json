@@ -1,0 +1,309 @@
+{
+  "name": "SIG — C: Relatório Quinzenal (toda segunda alternada)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "923adee0-5eda-493d-ba20-b3011375ddfc",
+      "name": "Toda Segunda às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        -464,
+        -32
+      ],
+      "notes": "Executa toda segunda-feira às 8h. O próximo nó filtra apenas as semanas alternadas (quinzenal)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ Math.floor(new Date().getTime() / (1000 * 60 * 60 * 24 * 7)) % 2 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "c3ec2655-7af3-482b-a0dc-ca322a8d2d25",
+      "name": "É semana de envio? (quinzenal)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        -32
+      ],
+      "notes": "Divide o número de semanas desde a época Unix por 2. Semanas pares = envio. Ajuste para '1' se preferir as ímpares."
+    },
+    {
+      "parameters": {},
+      "id": "0e88cb89-59ae-4c85-9faa-7e59d283ac58",
+      "name": "Sem envio esta semana",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        64,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,status,curso,tipo_requerimento,nome_aluno,matricula,criado_em,atualizado_em,numero_processo"
+            },
+            {
+              "name": "status",
+              "value": "neq.concluido"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "=SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1a9965cd-3cb4-431d-9112-5a226fd830e1",
+      "name": "Buscar Requerimentos Abertos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        80,
+        -192
+      ],
+      "notes": "Busca todos os requerimentos ainda não concluídos para montar os contadores."
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/usuarios",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "perfil",
+              "value": "in.(sig,coordenacao)"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            },
+            {
+              "name": "select",
+              "value": "email,nome,perfil,curso"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "=SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b666374e-0853-4c7e-b313-5aa45bf03c0d",
+      "name": "Buscar Todos os Usuários Staff",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        48,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const requerimentos = $('Buscar Requerimentos Abertos').all().map(i => i.json);\nconst usuarios      = $('Buscar Todos os Usuários Staff').all().map(i => i.json);\n\nconst STATUS_TRIAGEM = ['novo', 'em_revisao_ia', 'triagem_sig'];\nconst STATUS_ANALISE = ['em_analise_coord'];\nconst STATUS_COORD   = ['parecer_coord', 'revisao_solicitada'];\nconst APP_URL        = 'https://sigv-2-8wj41mu1r-moniquer-ms-projects.vercel.app/';\nconst SIG_EMAIL      = 'sig.cts.ara@contato.ufsc.br';\n\nconst hoje = new Date();\nconst hojeStr = hoje.toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric' });\n\n// ── Helpers ────────────────────────────────────────────────────────────────\nfunction diasAberto(criado_em) {\n  return Math.floor((Date.now() - new Date(criado_em)) / (1000*60*60*24));\n}\n\nfunction contadores(lista) {\n  return {\n    total:       lista.length,\n    triagem:     lista.filter(r => STATUS_TRIAGEM.includes(r.status)).length,\n    analise_sig: lista.filter(r => STATUS_ANALISE.includes(r.status)).length,\n    coordenacao: lista.filter(r => STATUS_COORD.includes(r.status)).length,\n  };\n}\n\nfunction labelStatus(s) {\n  const m = {\n    novo: 'Novo', em_revisao_ia: 'Revisão IA',\n    triagem_sig: 'Triagem SIG', em_analise_coord: 'Análise SIG',\n    parecer_coord: 'Coordenação', revisao_solicitada: 'Rev. Solicitada',\n  };\n  return m[s] || s;\n}\n\nfunction corStatus(s) {\n  if (STATUS_TRIAGEM.includes(s))  return '#64748b';\n  if (STATUS_ANALISE.includes(s))  return '#1d4ed8';\n  if (STATUS_COORD.includes(s))    return '#0369a1';\n  return '#475569';\n}\n\nfunction labelTipo(t) {\n  return t === 'equivalencia' ? 'Equiv.' : 'Valid.';\n}\n\n// ── Blocos HTML reutilizáveis ──────────────────────────────────────────────\nfunction bigNumbers(c) {\n  return `\n<table style=\"border-collapse:collapse;width:100%;margin:12px 0 20px\">\n  <tr>\n    ${[\n      ['Total',       c.total,       '#1e293b'],\n      ['Triagem',     c.triagem,     '#64748b'],\n      ['Análise SIG', c.analise_sig, '#1d4ed8'],\n      ['Coordenação', c.coordenacao, '#0369a1'],\n    ].map(([label, val, cor]) => `\n    <td style=\"text-align:center;padding:14px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;width:25%\">\n      <div style=\"font-size:28px;font-weight:800;color:${cor};line-height:1\">${val}</div>\n      <div style=\"font-size:11px;color:#94a3b8;margin-top:4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em\">${label}</div>\n    </td>`).join('<td style=\"width:8px\"></td>')}\n  </tr>\n</table>`;\n}\n\nfunction tabelaPedidos(lista, mostrarCurso = false) {\n  if (lista.length === 0) return '<p style=\"color:#94a3b8;font-size:13px\">Nenhum pedido pendente.</p>';\n  const atrasados = lista.filter(r => diasAberto(r.criado_em) > 7).length;\n  const alertaHtml = atrasados > 0\n    ? `<div style=\"background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#c2410c;font-weight:600\">⚠ ${atrasados} pedido(s) com mais de 7 dias em aberto</div>`\n    : '';\n\n  const linhas = lista\n    .sort((a, b) => new Date(a.criado_em) - new Date(b.criado_em))\n    .map(r => {\n      const dias     = diasAberto(r.criado_em);\n      const atrasado = dias > 7;\n      const link     = `${APP_URL}/requerimento/${r.id}`;\n      return `\n<tr style=\"border-bottom:1px solid #f1f5f9\">\n  <td style=\"padding:9px 10px 9px 0;font-family:monospace;font-size:11px;color:#00499f;white-space:nowrap\">\n    <a href=\"${link}\" style=\"color:#00499f;text-decoration:none;font-weight:700\">#${r.id}</a>\n  </td>\n  ${mostrarCurso ? `<td style=\"padding:9px 10px;font-size:12px;color:#64748b;white-space:nowrap\">${r.curso || '—'}</td>` : ''}\n  <td style=\"padding:9px 10px;font-size:13px;color:#1e293b\">${r.nome_aluno || '—'}${r.matricula ? `<br><span style=\"font-size:11px;color:#94a3b8\">${r.matricula}</span>` : ''}</td>\n  <td style=\"padding:9px 10px;font-size:11px;white-space:nowrap\">\n    <span style=\"background:#f1f5f9;color:${corStatus(r.status)};border-radius:20px;padding:2px 8px;font-weight:700\">${labelStatus(r.status)}</span>\n  </td>\n  <td style=\"padding:9px 10px;font-size:11px;color:#64748b;white-space:nowrap\">${labelTipo(r.tipo_requerimento)}</td>\n  <td style=\"padding:9px 0;font-size:12px;font-weight:${atrasado?'700':'400'};color:${atrasado?'#b91c1c':'#64748b'};white-space:nowrap\">${atrasado?'⚠ ':''}${dias}d</td>\n</tr>`;\n    }).join('');\n\n  const headerCurso = mostrarCurso ? '<th style=\"padding:6px 10px;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Curso</th>' : '';\n\n  return alertaHtml + `\n<table style=\"border-collapse:collapse;width:100%;font-size:13px;font-family:sans-serif\">\n  <thead>\n    <tr style=\"border-bottom:2px solid #e2e8f0\">\n      <th style=\"padding:6px 10px 6px 0;text-align:left;font-size:11px;color:#64748b;font-weight:700\">#</th>\n      ${headerCurso}\n      <th style=\"padding:6px 10px;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Aluno</th>\n      <th style=\"padding:6px 10px;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Fase</th>\n      <th style=\"padding:6px 10px;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Tipo</th>\n      <th style=\"padding:6px 0;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Dias</th>\n    </tr>\n  </thead>\n  <tbody>${linhas}</tbody>\n</table>`;\n}\n\nfunction tabelaPorCurso(porCurso) {\n  const cursos = Object.keys(porCurso).sort();\n  return `\n<table style=\"border-collapse:collapse;width:100%;font-size:13px;font-family:sans-serif;margin-top:8px\">\n  <thead>\n    <tr style=\"border-bottom:2px solid #e2e8f0\">\n      <th style=\"padding:6px 0;text-align:left;font-size:11px;color:#64748b;font-weight:700\">Curso</th>\n      <th style=\"padding:6px 10px;text-align:center;font-size:11px;color:#64748b;font-weight:700\">Total</th>\n      <th style=\"padding:6px 10px;text-align:center;font-size:11px;color:#64748b;font-weight:700\">Triagem</th>\n      <th style=\"padding:6px 10px;text-align:center;font-size:11px;color:#64748b;font-weight:700\">Análise SIG</th>\n      <th style=\"padding:6px 0;text-align:center;font-size:11px;color:#64748b;font-weight:700\">Coordenação</th>\n    </tr>\n  </thead>\n  <tbody>\n    ${cursos.map(curso => {\n      const c = contadores(porCurso[curso]);\n      return `<tr style=\"border-bottom:1px solid #f1f5f9\">\n        <td style=\"padding:8px 0;font-weight:600\">${curso}</td>\n        <td style=\"padding:8px 10px;text-align:center;font-weight:800;font-size:15px\">${c.total}</td>\n        <td style=\"padding:8px 10px;text-align:center;color:#64748b\">${c.triagem}</td>\n        <td style=\"padding:8px 10px;text-align:center;color:#1d4ed8\">${c.analise_sig}</td>\n        <td style=\"padding:8px 0;text-align:center;color:#0369a1;font-weight:${c.coordenacao>0?'700':'400'}\">${c.coordenacao}</td>\n      </tr>`;\n    }).join('')}\n  </tbody>\n</table>`;\n}\n\nfunction secao(titulo, conteudo, cor = '#00499f') {\n  return `\n<div style=\"margin-bottom:24px\">\n  <div style=\"font-weight:700;font-size:14px;color:${cor};border-left:3px solid ${cor};padding-left:10px;margin-bottom:12px\">${titulo}</div>\n  ${conteudo}\n</div>`;\n}\n\nfunction wrapper(cabecalho, corpo, perfil) {\n  const corHeader = perfil === 'sig' ? '#00499f' : '#0369a1';\n  return `\n<div style=\"font-family:sans-serif;max-width:680px;margin:0 auto;color:#1e293b\">\n  <div style=\"background:${corHeader};border-radius:10px 10px 0 0;padding:20px 28px\">\n    <div style=\"color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-bottom:4px\">Sistema SIG · UFSC Araranguá</div>\n    <div style=\"color:#fff;font-size:18px;font-weight:700\">${cabecalho}</div>\n    <div style=\"color:#fff;font-size:12px;opacity:.8;margin-top:2px\">Quinzena encerrada em ${hojeStr}</div>\n  </div>\n  <div style=\"border:1px solid #e2e8f0;border-top:none;border-radius:0 0 10px 10px;padding:28px\">\n    ${corpo}\n    <p style=\"color:#94a3b8;font-size:11px;margin:24px 0 0;border-top:1px solid #f1f5f9;padding-top:16px\">\n      Relatório quinzenal automático · Sistema SIG — UFSC Araranguá<br>\n      Dúvidas: <a href=\"mailto:${SIG_EMAIL}\" style=\"color:#00499f\">${SIG_EMAIL}</a>\n    </p>\n  </div>\n</div>`;\n}\n\n// ── Agrupa por curso ───────────────────────────────────────────────────────\nconst porCurso = {};\nfor (const r of requerimentos) {\n  const curso = r.curso || 'Sem curso';\n  if (!porCurso[curso]) porCurso[curso] = [];\n  porCurso[curso].push(r);\n}\n\nconst emails = [];\n\n// ── Email SIG ──────────────────────────────────────────────────────────────\nconst sig = usuarios.filter(u => u.perfil === 'sig');\nconst gc  = contadores(requerimentos);\nconst emCoord = requerimentos.filter(r => STATUS_COORD.includes(r.status));\n\nfor (const u of sig) {\n  const corpo = `\n<p style=\"font-size:14px;color:#475569;margin:0 0 20px\">Olá <strong>${u.nome || ''}</strong>, aqui está o resumo de requerimentos em aberto desta quinzena.</p>\n\n${secao('Visão geral', bigNumbers(gc))}\n${secao('Por curso', tabelaPorCurso(porCurso))}\n${secao('Todos os pedidos em aberto', tabelaPedidos(requerimentos, true))}\n${emCoord.length > 0 ? secao('⏳ Aguardando coordenação', tabelaPedidos(emCoord, true), '#0369a1') : ''}\n  `;\n  emails.push({\n    to:      u.email,\n    subject: `[SIG] Relatório quinzenal de requerimentos — ${hojeStr}`,\n    html:    wrapper('Relatório Quinzenal · Visão SIG', corpo, 'sig'),\n  });\n}\n\n// ── Email Coordenadores ────────────────────────────────────────────────────\nconst coordenadores = usuarios.filter(u => u.perfil === 'coordenacao' && u.curso);\n\nfor (const coord of coordenadores) {\n  const reqCurso  = porCurso[coord.curso] || [];\n  const c         = contadores(reqCurso);\n  const aguardando = reqCurso.filter(r => STATUS_COORD.includes(r.status));\n\n  const corpo = `\n<p style=\"font-size:14px;color:#475569;margin:0 0 20px\">Olá <strong>${coord.nome || 'Coordenador(a)'}</strong>, aqui está o resumo de requerimentos em aberto do seu curso nesta quinzena.</p>\n\n${secao(`${coord.curso}`, bigNumbers(c), '#0369a1')}\n${reqCurso.length > 0 ? secao('Pedidos em aberto', tabelaPedidos(reqCurso)) : ''}\n${aguardando.length > 0 ? secao(`⏳ Aguardando seu parecer (${aguardando.length})`, tabelaPedidos(aguardando), '#b45309') : '<p style=\"color:#15803d;font-size:13px;font-weight:600\">✅ Nenhum pedido aguardando sua análise no momento.</p>'}\n  `;\n  emails.push({\n    to:      coord.email,\n    subject: `[SIG] Relatório quinzenal — ${coord.curso} — ${hojeStr}`,\n    html:    wrapper(`Relatório Quinzenal · ${coord.curso}`, corpo, 'coord'),\n  });\n}\n\nreturn emails.map(e => ({ json: e }));"
+      },
+      "id": "7032a8f9-d0b6-43b2-95ae-01b68b4e994a",
+      "name": "Processar e Montar Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "6e398f13-70df-415a-806c-2d086be52457",
+      "name": "Gmail — Enviar Relatório",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -32
+      ],
+      "webhookId": "b18bd28f-f959-4409-8738-b7c09b7e4c84",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DMtbQ4CZhcE6bzLv",
+          "name": "Gmail account"
+        }
+      },
+      "notes": "Itera automaticamente sobre todos os itens — envia um email para cada usuário (SIG e coordenadores)."
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        -128
+      ],
+      "id": "400834d4-230d-4d06-803c-b97fbeac56fc",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Toda Segunda às 8h": {
+      "main": [
+        [
+          {
+            "node": "É semana de envio? (quinzenal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É semana de envio? (quinzenal)": {
+      "main": [
+        [
+          {
+            "node": "Buscar Requerimentos Abertos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Buscar Todos os Usuários Staff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem envio esta semana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Requerimentos Abertos": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Todos os Usuários Staff": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Processar e Montar Emails": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Enviar Relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Processar e Montar Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "EoAXIlVQeJhqNDN5",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "48eb80d3-2bf1-4bea-9d0d-edb1929493dc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a5cdf96f7b6a04189e6639e96fc53903cc35dde130d922c9aa9a66dc9b5efe94"
+  },
+  "nodeGroups": [],
+  "id": "tTMs588RQVeIDSj0",
+  "tags": []
+}

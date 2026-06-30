@@ -1,0 +1,541 @@
+{
+  "name": "SIG — Ingestão de Currículo UFSC (Bronze + Silver)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sig/curriculo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "n01-webhook",
+      "name": "Webhook — Recebe PDF",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        360
+      ],
+      "webhookId": "sig-curriculo-ingestao"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "n02-extract-pdf",
+      "name": "Extrai Texto do PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ================================================================\n// PARSER: Curriculo UFSC PDF → JSON Estruturado\n// Suporta formato SeTIC/UFSC: 10 fases + optativas\n// ================================================================\n\nvar text = $input.first().json.text || '';\nvar wh = $('Webhook — Recebe PDF').first();\nvar nomeArquivo = (wh.json.headers && wh.json.headers['x-filename'])\n  || (wh.json.body && wh.json.body.filename)\n  || ('curriculo_' + Date.now() + '.pdf');\n\nvar linhas = text.split('\\n').map(function(l){ return l.trim(); }).filter(function(l){ return l.length > 0; });\n\n// ── 1. ESTRUTURA DO CURSO ──────────────────────────────────────\nvar curso = {\n  curso_codigo: '', curriculo_codigo: '', nome: '', campus: '',\n  habilitacao: '', objetivo: '', titulacao: '', diplomado_em: '',\n  periodo_min_semestres: null, periodo_max_semestres: null,\n  carga_horaria_ufsc_ha: null, carga_horaria_cne_h: null, carga_horaria_estagio_ha: null,\n  aulas_semanais_min: null, aulas_semanais_max: null,\n  coordenador: '', telefone: '', disciplinas: []\n};\n\n// Detecta código e nome do curso nas primeiras 15 linhas\nfor (var i = 0; i < Math.min(15, linhas.length); i++) {\n  var l = linhas[i];\n  var mCurso = l.match(/^(\\d{3,4})\\s*-\\s*(.+?)(?:\\s*\\[Campus\\s+(.+?)\\])?$/);\n  if (mCurso && !curso.curso_codigo) {\n    curso.curso_codigo = mCurso[1];\n    curso.nome = mCurso[2].trim() + (mCurso[3] ? ' [Campus ' + mCurso[3] + ']' : '');\n    curso.campus = mCurso[3] || '';\n  }\n  if (/^\\d{5}$/.test(l) && !curso.curriculo_codigo) {\n    curso.curriculo_codigo = l;\n  }\n}\n\n// Campos numéricos e textuais via regex no texto completo\nvar ufscM = text.match(/UFSC:\\s*(\\d+)\\s*H\\/A/);\ncurso.carga_horaria_ufsc_ha = ufscM ? parseInt(ufscM[1]) : null;\n\nvar cneM = text.match(/CNE:\\s*(\\d+)\\s*H/);\ncurso.carga_horaria_cne_h = cneM ? parseInt(cneM[1]) : null;\n\nvar estM = text.match(/Est.*gio:\\s*(\\d+)\\s*H\\/A/);\ncurso.carga_horaria_estagio_ha = estM ? parseInt(estM[1]) : null;\n\nvar minM = text.match(/M.nimo:\\s*(\\d+)\\s*semestres/);\nvar maxM = text.match(/M.ximo:\\s*(\\d+)\\s*semestres/);\ncurso.periodo_min_semestres = minM ? parseInt(minM[1]) : null;\ncurso.periodo_max_semestres = maxM ? parseInt(maxM[1]) : null;\n\nvar titM = text.match(/Titula..o:\\s*([^\\n]+)/);\nif (titM) curso.titulacao = titM[1].trim();\n\nvar dipM = text.match(/Diplomado em:\\s*([^\\n]+)/);\nif (dipM) curso.diplomado_em = dipM[1].trim();\n\nvar telM = text.match(/Telefone:\\s*(\\d+)/);\nif (telM) curso.telefone = telM[1];\n\nvar coordM = text.match(/Coordenador do Curso:\\s*([^\\n]+)/);\nif (coordM) curso.coordenador = coordM[1].replace(/\\s+/g, ' ').trim();\n\n// ── 2. PARSE DAS DISCIPLINAS ───────────────────────────────────\nvar SKIP = [\n  /^Disciplina\\s+Tipo/, /^Curso:/, /^Curr/, /^Habilita/,\n  /^Conjunto$/, /^\\d{2}\\/\\d{2}\\/\\d{4}/, /CURR.CULO DO CURSO/,\n  /UNIVERSIDADE FEDERAL/, /DE SANTA CATARINA/, /Pr.-Reitoria/,\n  /Departamento/, /SeTIC/, /P.gina:/, /^Legenda:/, /^Observa/,\n  /^Tipo:/, /Para efeito de integraliza/, /^H\\/A\\s+Aulas/,\n  /^Pr.-Requisito/, /^Equivalentes/, /^Pr. CH/\n];\n\n// Regex principal de disciplina: CODIGO  Nome  Tipo  H/A  Aulas\nvar discRgx = /^([A-Z]{2,3}\\d{4,7})\\s+(.+?)\\s+(Ob|Op|op|Es|Ex)\\s+(\\d+)(?:\\s+(\\d+))?/;\n\nvar disciplinas = [];\nvar faseAtual = null;\nvar isOptativas = false;\nvar ementaBuffer = [];\n\nfor (var j = 0; j < linhas.length; j++) {\n  var linha = linhas[j];\n\n  // Pula linhas de cabeçalho/rodapé\n  var skip = false;\n  for (var k = 0; k < SKIP.length; k++) {\n    if (SKIP[k].test(linha)) { skip = true; break; }\n  }\n  if (skip) continue;\n\n  // Detecta fase (ex: \"1ª FASE\", \"10ª FASE\")\n  var mFase = linha.match(/^(\\d{1,2}).\\s*FASE$/);\n  if (mFase) {\n    faseAtual = parseInt(mFase[1]);\n    isOptativas = false;\n    ementaBuffer = [];\n    continue;\n  }\n\n  if (linha.indexOf('DISCIPLINAS OPTATIVAS') !== -1) {\n    isOptativas = true;\n    faseAtual = null;\n    ementaBuffer = [];\n    continue;\n  }\n\n  // Detecta linha de disciplina\n  var mDisc = linha.match(discRgx);\n  if (mDisc) {\n    var preCH = null;\n    var pCHM = linha.match(/(\\d+)\\s*hs\\s*$/);\n    if (pCHM) preCH = parseInt(pCHM[1]);\n\n    var tipoRaw = mDisc[3];\n    var tipo = (tipoRaw.toLowerCase() === 'ob' || tipoRaw.toLowerCase() === 'es')\n      ? 'Obrigatória' : 'Optativa';\n\n    disciplinas.push({\n      codigo: mDisc[1],\n      nome: mDisc[2].trim(),\n      tipo: tipo,\n      tipo_raw: tipoRaw,\n      carga_horaria_ha: parseInt(mDisc[4]),\n      aulas_semanais: mDisc[5] ? parseInt(mDisc[5]) : null,\n      fase: isOptativas ? null : faseAtual,\n      ementa: ementaBuffer\n        .filter(function(e){ return e.length > 15; })\n        .join(' ')\n        .substring(0, 3000)\n        .trim(),\n      pre_ch: preCH\n    });\n    ementaBuffer = [];\n    continue;\n  }\n\n  // Acumula ementa\n  if (linha.length > 15) {\n    ementaBuffer.push(linha);\n  }\n}\n\ncurso.disciplinas = disciplinas;\n\nreturn [{\n  json: {\n    parsed: curso,\n    meta: {\n      nome_arquivo: nomeArquivo,\n      total_disciplinas: disciplinas.length,\n      obrigatorias: disciplinas.filter(function(d){ return d.tipo === 'Obrigatória'; }).length,\n      optativas: disciplinas.filter(function(d){ return d.tipo === 'Optativa'; }).length,\n      fases_detectadas: (function(){\n        var f = [];\n        disciplinas.forEach(function(d){ if(d.fase && f.indexOf(d.fase)===-1) f.push(d.fase); });\n        return f.sort(function(a,b){return a-b;});\n      })(),\n      data_parse: new Date().toISOString()\n    }\n  }\n}];"
+      },
+      "id": "n03-parse-pdf",
+      "name": "Parseia PDF → JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ JSON.stringify($json.parsed) }}"
+      },
+      "id": "n04-crypto",
+      "name": "Gera Hash SHA256",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        960,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, hash_sha256, data_ingestao, versao_sequencial FROM bronze.curriculo_raw WHERE curso_codigo = $1 AND curriculo_codigo = $2 ORDER BY data_ingestao DESC LIMIT 1",
+        "options": {
+          "queryParams": "={{ [$('Parseia PDF → JSON').first().json.parsed.curso_codigo, $('Parseia PDF → JSON').first().json.parsed.curriculo_codigo] }}"
+        }
+      },
+      "id": "n05-pg-check-hash",
+      "name": "Bronze — Verifica Hash",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_AQUI",
+          "name": "PostgreSQL SIG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifica se o hash do documento já existe no bronze.\n// Trata o caso de nenhuma linha retornada (primeira ingestão).\nvar pgItens = $input.all();\nvar hashAtual = $('Gera Hash SHA256').first().json.data;\n\nvar hashExiste = false;\nvar ultimoBronzeId = null;\nvar ultimaVersao = 0;\n\nif (pgItens.length > 0 && pgItens[0].json && pgItens[0].json.hash_sha256) {\n  hashExiste = (pgItens[0].json.hash_sha256 === hashAtual);\n  ultimoBronzeId = pgItens[0].json.id;\n  ultimaVersao = pgItens[0].json.versao_sequencial || 0;\n}\n\nreturn [{\n  json: {\n    hash_ja_existe: hashExiste,\n    hash_atual: hashAtual,\n    ultimo_bronze_id: ultimoBronzeId,\n    proxima_versao: ultimaVersao + 1\n  }\n}];"
+      },
+      "id": "n06-check-dedup",
+      "name": "Verifica Deduplicação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-hash-existe",
+              "leftValue": "={{ $json.hash_ja_existe }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n07-if-hash",
+      "name": "Hash já existe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "n08-respond-no-change",
+      "name": "Respond — Sem Alterações",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO bronze.curriculo_raw (\n  curso_codigo, curriculo_codigo, nome_arquivo,\n  hash_sha256, conteudo_json, data_ingestao, versao_sequencial,\n  responsavel, observacao\n) VALUES (\n  $1, $2, $3, $4, $5::jsonb, NOW(), $6, $7, $8\n) RETURNING id, versao_sequencial",
+        "options": {
+          "queryParams": "={{ [\n  $('Parseia PDF → JSON').first().json.parsed.curso_codigo,\n  $('Parseia PDF → JSON').first().json.parsed.curriculo_codigo,\n  $('Parseia PDF → JSON').first().json.meta.nome_arquivo,\n  $('Verifica Deduplicação').first().json.hash_atual,\n  JSON.stringify($('Parseia PDF → JSON').first().json.parsed),\n  $('Verifica Deduplicação').first().json.proxima_versao,\n  ($('Webhook — Recebe PDF').first().json.body || {}).responsavel || null,\n  ($('Webhook — Recebe PDF').first().json.body || {}).observacao || null\n] }}"
+        }
+      },
+      "id": "n09-pg-bronze-insert",
+      "name": "Bronze — Insere Registro",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1920,
+        540
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_AQUI",
+          "name": "PostgreSQL SIG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO silver.cursos (\n  codigo, curriculo_codigo, nome, campus, habilitacao, titulacao,\n  diplomado_em, periodo_min_semestres, periodo_max_semestres,\n  carga_horaria_ufsc_ha, carga_horaria_cne_h, carga_horaria_estagio_ha,\n  aulas_semanais_min, aulas_semanais_max, coordenador, telefone,\n  bronze_id, data_vigencia_inicio, ativo, updated_at\n) VALUES (\n  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW(),TRUE,NOW()\n)\nON CONFLICT (codigo, curriculo_codigo) DO UPDATE SET\n  nome                    = EXCLUDED.nome,\n  campus                  = EXCLUDED.campus,\n  habilitacao             = EXCLUDED.habilitacao,\n  titulacao               = EXCLUDED.titulacao,\n  diplomado_em            = EXCLUDED.diplomado_em,\n  periodo_min_semestres   = EXCLUDED.periodo_min_semestres,\n  periodo_max_semestres   = EXCLUDED.periodo_max_semestres,\n  carga_horaria_ufsc_ha   = EXCLUDED.carga_horaria_ufsc_ha,\n  carga_horaria_cne_h     = EXCLUDED.carga_horaria_cne_h,\n  carga_horaria_estagio_ha= EXCLUDED.carga_horaria_estagio_ha,\n  aulas_semanais_min      = EXCLUDED.aulas_semanais_min,\n  aulas_semanais_max      = EXCLUDED.aulas_semanais_max,\n  coordenador             = EXCLUDED.coordenador,\n  telefone                = EXCLUDED.telefone,\n  bronze_id               = EXCLUDED.bronze_id,\n  updated_at              = NOW()\nRETURNING id",
+        "options": {
+          "queryParams": "={{ [\n  $('Parseia PDF → JSON').first().json.parsed.curso_codigo,\n  $('Parseia PDF → JSON').first().json.parsed.curriculo_codigo,\n  $('Parseia PDF → JSON').first().json.parsed.nome,\n  $('Parseia PDF → JSON').first().json.parsed.campus,\n  $('Parseia PDF → JSON').first().json.parsed.habilitacao,\n  $('Parseia PDF → JSON').first().json.parsed.titulacao,\n  $('Parseia PDF → JSON').first().json.parsed.diplomado_em,\n  $('Parseia PDF → JSON').first().json.parsed.periodo_min_semestres,\n  $('Parseia PDF → JSON').first().json.parsed.periodo_max_semestres,\n  $('Parseia PDF → JSON').first().json.parsed.carga_horaria_ufsc_ha,\n  $('Parseia PDF → JSON').first().json.parsed.carga_horaria_cne_h,\n  $('Parseia PDF → JSON').first().json.parsed.carga_horaria_estagio_ha,\n  $('Parseia PDF → JSON').first().json.parsed.aulas_semanais_min,\n  $('Parseia PDF → JSON').first().json.parsed.aulas_semanais_max,\n  $('Parseia PDF → JSON').first().json.parsed.coordenador,\n  $('Parseia PDF → JSON').first().json.parsed.telefone,\n  $('Bronze — Insere Registro').first().json.id\n] }}"
+        }
+      },
+      "id": "n10-pg-silver-curso",
+      "name": "Silver — Upsert Curso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2160,
+        540
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_AQUI",
+          "name": "PostgreSQL SIG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE silver.disciplinas\nSET ativo = FALSE, data_vigencia_fim = NOW()\nWHERE curso_codigo = $1\n  AND curriculo_codigo = $2\n  AND ativo = TRUE",
+        "options": {
+          "queryParams": "={{ [$('Parseia PDF → JSON').first().json.parsed.curso_codigo, $('Parseia PDF → JSON').first().json.parsed.curriculo_codigo] }}"
+        }
+      },
+      "id": "n11-pg-deactivate",
+      "name": "Silver — Desativa Disciplinas Antigas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2400,
+        540
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_AQUI",
+          "name": "PostgreSQL SIG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transforma o array de disciplinas em itens individuais para o loop\nvar parsed = $('Parseia PDF → JSON').first().json.parsed;\nvar bronzeId = $('Bronze — Insere Registro').first().json.id;\n\nreturn parsed.disciplinas.map(function(disc) {\n  return {\n    json: {\n      codigo:           disc.codigo,\n      nome:             disc.nome,\n      tipo:             disc.tipo,\n      tipo_raw:         disc.tipo_raw,\n      carga_horaria_ha: disc.carga_horaria_ha,\n      aulas_semanais:   disc.aulas_semanais,\n      fase:             disc.fase,\n      ementa:           disc.ementa,\n      pre_ch:           disc.pre_ch,\n      curso_codigo:     parsed.curso_codigo,\n      curriculo_codigo: parsed.curriculo_codigo,\n      bronze_id:        bronzeId\n    }\n  };\n});"
+      },
+      "id": "n12-prep-disciplines",
+      "name": "Prepara Itens das Disciplinas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 20,
+        "options": {}
+      },
+      "id": "n13-split-batches",
+      "name": "Loop — Disciplinas",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2880,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO silver.disciplinas (\n  codigo, curriculo_codigo, curso_codigo, nome, tipo, tipo_raw,\n  carga_horaria_ha, aulas_semanais, fase, ementa, pre_ch,\n  bronze_id, ativo, updated_at\n) VALUES (\n  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,TRUE,NOW()\n)\nON CONFLICT (codigo, curriculo_codigo) DO UPDATE SET\n  nome             = EXCLUDED.nome,\n  tipo             = EXCLUDED.tipo,\n  tipo_raw         = EXCLUDED.tipo_raw,\n  carga_horaria_ha = EXCLUDED.carga_horaria_ha,\n  aulas_semanais   = EXCLUDED.aulas_semanais,\n  fase             = EXCLUDED.fase,\n  ementa           = EXCLUDED.ementa,\n  pre_ch           = EXCLUDED.pre_ch,\n  bronze_id        = EXCLUDED.bronze_id,\n  data_vigencia_fim= NULL,\n  ativo            = TRUE,\n  updated_at       = NOW()",
+        "options": {
+          "queryParams": "={{ [\n  $json.codigo,\n  $json.curriculo_codigo,\n  $json.curso_codigo,\n  $json.nome,\n  $json.tipo,\n  $json.tipo_raw,\n  $json.carga_horaria_ha,\n  $json.aulas_semanais,\n  $json.fase,\n  $json.ementa,\n  $json.pre_ch,\n  $json.bronze_id\n] }}"
+        }
+      },
+      "id": "n14-pg-silver-disc",
+      "name": "Silver — Upsert Disciplina",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3120,
+        420
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CONFIGURE_AQUI",
+          "name": "PostgreSQL SIG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "n15-respond-success",
+      "name": "Respond — Sucesso",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Schema SQL — Executar antes de usar o workflow\n\n```sql\n-- ============================================\n-- SCHEMAS\n-- ============================================\nCREATE SCHEMA IF NOT EXISTS bronze;\nCREATE SCHEMA IF NOT EXISTS silver;\n\n-- ============================================\n-- CAMADA BRONZE  (histórico completo)\n-- Nunca sobrescreve — apenas insere.\n-- Cada PDF recebido vira uma linha aqui.\n-- ============================================\nCREATE TABLE IF NOT EXISTS bronze.curriculo_raw (\n  id                  SERIAL PRIMARY KEY,\n  curso_codigo        VARCHAR(20)   NOT NULL,\n  curriculo_codigo    VARCHAR(20)   NOT NULL,\n  nome_arquivo        VARCHAR(255),\n  hash_sha256         VARCHAR(64)   NOT NULL,\n  conteudo_json       JSONB         NOT NULL,\n  data_ingestao       TIMESTAMPTZ   NOT NULL DEFAULT NOW(),\n  versao_sequencial   INT           NOT NULL DEFAULT 1,\n  responsavel         VARCHAR(200),\n  observacao          TEXT\n);\n\nCREATE INDEX IF NOT EXISTS idx_bronze_curso_hash\n  ON bronze.curriculo_raw (curso_codigo, curriculo_codigo, hash_sha256);\n\nCREATE INDEX IF NOT EXISTS idx_bronze_curso_versao\n  ON bronze.curriculo_raw (curso_codigo, curriculo_codigo, versao_sequencial DESC);\n\n-- ============================================\n-- CAMADA SILVER  (dados vigentes)\n-- Upsert: sempre reflete o estado atual.\n-- ============================================\nCREATE TABLE IF NOT EXISTS silver.cursos (\n  id                        SERIAL PRIMARY KEY,\n  codigo                    VARCHAR(20)   NOT NULL,\n  curriculo_codigo          VARCHAR(20)   NOT NULL,\n  nome                      VARCHAR(300),\n  campus                    VARCHAR(100),\n  habilitacao               VARCHAR(200),\n  titulacao                 VARCHAR(200),\n  diplomado_em              VARCHAR(200),\n  objetivo                  TEXT,\n  periodo_min_semestres     INT,\n  periodo_max_semestres     INT,\n  carga_horaria_ufsc_ha     INT,\n  carga_horaria_cne_h       INT,\n  carga_horaria_estagio_ha  INT,\n  aulas_semanais_min        INT,\n  aulas_semanais_max        INT,\n  coordenador               VARCHAR(200),\n  telefone                  VARCHAR(30),\n  bronze_id                 INT REFERENCES bronze.curriculo_raw(id),\n  data_vigencia_inicio      TIMESTAMPTZ   DEFAULT NOW(),\n  ativo                     BOOLEAN       DEFAULT TRUE,\n  updated_at                TIMESTAMPTZ   DEFAULT NOW(),\n  UNIQUE (codigo, curriculo_codigo)\n);\n\nCREATE TABLE IF NOT EXISTS silver.disciplinas (\n  id                SERIAL PRIMARY KEY,\n  codigo            VARCHAR(20)   NOT NULL,\n  curriculo_codigo  VARCHAR(20)   NOT NULL,\n  curso_codigo      VARCHAR(20),\n  nome              VARCHAR(300)  NOT NULL,\n  tipo              VARCHAR(20),        -- 'Obrigatória' | 'Optativa'\n  tipo_raw          VARCHAR(5),         -- 'Ob' | 'Op' | 'Es' | 'Ex'\n  carga_horaria_ha  INT,\n  aulas_semanais    INT,\n  fase              INT,                -- NULL = disciplina optativa\n  ementa            TEXT,\n  pre_ch            INT,                -- pré-req em horas (ex: 1080 hs)\n  bronze_id         INT REFERENCES bronze.curriculo_raw(id),\n  data_vigencia_fim TIMESTAMPTZ,\n  ativo             BOOLEAN       DEFAULT TRUE,\n  updated_at        TIMESTAMPTZ   DEFAULT NOW(),\n  UNIQUE (codigo, curriculo_codigo)\n);\n\nCREATE INDEX IF NOT EXISTS idx_silver_disc_curso\n  ON silver.disciplinas (curso_codigo, curriculo_codigo, ativo);\n\nCREATE INDEX IF NOT EXISTS idx_silver_disc_fase\n  ON silver.disciplinas (curso_codigo, fase, ativo);\n```",
+        "height": 920,
+        "width": 660,
+        "color": 4
+      },
+      "id": "note-sql-schema",
+      "name": "SQL — Schema Bronze + Silver",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Arquitetura do Workflow\n\n**Trigger**\nStaff envia `POST /sig/curriculo` com o\nPDF em multipart (`Content-Type: multipart/form-data`,\ncampo `data`). Header opcional: `x-filename`.\n\n---\n\n**Bronze — Histórico completo**\n\nCada PDF novo vira uma linha em `bronze.curriculo_raw`\ncom hash SHA-256 e versão sequencial.\nNunca sobrescreve — auditoria total.\n\n**Idempotência via hash**\n\nSe o hash do JSON já existe, o workflow encerra\nno `Respond — Sem Alterações` sem gravar nada.\n\n---\n\n**Silver — Dados vigentes**\n\n1. Upsert em `silver.cursos`\n2. Desativa disciplinas antigas (`ativo = FALSE`)\n3. Upsert em `silver.disciplinas` (reativa ou insere)\n\nResultado: tabelas silver sempre refletem o\ncurrículo mais recente de cada curso.\n\n---\n\n**5 cursos**\nO mesmo workflow serve todos os cursos.\nO `curso_codigo` é extraído automaticamente do PDF.\nPara o curso 655 (Eng. Computação - Araranguá)\no JSON já mapeado inclui 10 fases + optativas.\n\n---\n\n**Configuração necessária**\n- Criar credencial `PostgreSQL SIG` no n8n\n- Executar o DDL do Sticky Note ao lado\n- URL do webhook: `POST [n8n-url]/webhook/sig/curriculo`",
+        "height": 560,
+        "width": 380,
+        "color": 3
+      },
+      "id": "note-arch",
+      "name": "Arquitetura",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        920,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Como enviar o PDF (Staff)\n\n**cURL:**\n```bash\ncurl -X POST \\\n  https://SEU_N8N/webhook/sig/curriculo \\\n  -H 'x-filename: curriculo_655_20201.pdf' \\\n  -F 'data=@curriculo.pdf'\n```\n\n**n8n HTTP Request node (interno):**\n- Method: POST\n- URL: webhook acima\n- Body: Form Data\n- Campo `data`: Binary (arquivo PDF)\n\n**Resposta — Sucesso (201):**\n```json\n{\n  \"status\": \"sucesso\",\n  \"bronze_id\": 42,\n  \"versao\": 3,\n  \"total_disciplinas\": 58,\n  \"hash_sha256\": \"a3f...\"\n}\n```\n\n**Resposta — Sem alterações (200):**\n```json\n{\n  \"status\": \"sem_alteracoes\",\n  \"mensagem\": \"Currículo já atualizado\"\n}\n```",
+        "height": 400,
+        "width": 360,
+        "color": 5
+      },
+      "id": "note-api-usage",
+      "name": "Como usar — API",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta payload limpo para o Respond node de sucesso\n// Acessa dados do Bronze que veio mais cedo no fluxo\nvar bronzeItem = $('Bronze — Insere Registro').first().json;\nvar parseItem  = $('Parseia PDF → JSON').first().json;\nvar dedupItem  = $('Verifica Dedupóplicação').first ? $('Verifica Dedupóplicação').first().json : {};\nvar hashAtual  = '';\ntry { hashAtual = $('Gera Hash SHA256').first().json.data || ''; } catch(e) {}\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    mensagem: 'Currículo ingerido com sucesso nas camadas Bronze e Silver.',\n    bronze_id:         bronzeItem.id || null,\n    versao:            bronzeItem.versao_sequencial || null,\n    curso_codigo:      (parseItem.parsed || {}).curso_codigo || null,\n    curriculo_codigo:  (parseItem.parsed || {}).curriculo_codigo || null,\n    nome_curso:        (parseItem.parsed || {}).nome || null,\n    total_disciplinas: (parseItem.meta || {}).total_disciplinas || null,\n    obrigatorias:      (parseItem.meta || {}).obrigatorias || null,\n    optativas:         (parseItem.meta || {}).optativas || null,\n    hash_sha256:       hashAtual,\n    processado_em:     new Date().toISOString()\n  }\n}];"
+      },
+      "id": "n-prep-sucesso",
+      "name": "Prep — Payload Sucesso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta payload limpo para o Respond node de sem alterações\nvar parseItem = $('Parseia PDF → JSON').first().json;\nvar hashAtual = '';\ntry { hashAtual = $('Gera Hash SHA256').first().json.data || ''; } catch(e) {}\n\nreturn [{\n  json: {\n    status: 'sem_alteracoes',\n    mensagem: 'Currículo já está atualizado. Nenhuma mudança detectada pelo hash SHA-256.',\n    curso_codigo:     (parseItem.parsed || {}).curso_codigo || null,\n    curriculo_codigo: (parseItem.parsed || {}).curriculo_codigo || null,\n    hash_sha256:      hashAtual\n  }\n}];"
+      },
+      "id": "n-prep-sem-alt",
+      "name": "Prep — Payload Sem Alterações",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook — Recebe PDF": {
+      "main": [
+        [
+          {
+            "node": "Extrai Texto do PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrai Texto do PDF": {
+      "main": [
+        [
+          {
+            "node": "Parseia PDF → JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parseia PDF → JSON": {
+      "main": [
+        [
+          {
+            "node": "Gera Hash SHA256",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gera Hash SHA256": {
+      "main": [
+        [
+          {
+            "node": "Bronze — Verifica Hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bronze — Verifica Hash": {
+      "main": [
+        [
+          {
+            "node": "Verifica Deduplicação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifica Deduplicação": {
+      "main": [
+        [
+          {
+            "node": "Hash já existe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash já existe?": {
+      "main": [
+        [
+          {
+            "node": "Prep — Payload Sem Alterações",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bronze — Insere Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bronze — Insere Registro": {
+      "main": [
+        [
+          {
+            "node": "Silver — Upsert Curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Silver — Upsert Curso": {
+      "main": [
+        [
+          {
+            "node": "Silver — Desativa Disciplinas Antigas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Silver — Desativa Disciplinas Antigas": {
+      "main": [
+        [
+          {
+            "node": "Prepara Itens das Disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara Itens das Disciplinas": {
+      "main": [
+        [
+          {
+            "node": "Loop — Disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop — Disciplinas": {
+      "main": [
+        [
+          {
+            "node": "Silver — Upsert Disciplina",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prep — Payload Sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Silver — Upsert Disciplina": {
+      "main": [
+        [
+          {
+            "node": "Loop — Disciplinas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep — Payload Sucesso": {
+      "main": [
+        [
+          {
+            "node": "Respond — Sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep — Payload Sem Alterações": {
+      "main": [
+        [
+          {
+            "node": "Respond — Sem Alterações",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Ingesta PDFs de currículo de curso da UFSC (formato SeTIC) nas camadas Bronze (histórico) e Silver (vigente) do PostgreSQL. Suporta os 5 cursos — o código do curso é extraído automaticamente do PDF. Idempotente via hash SHA-256.",
+    "version": "1.0.0"
+  }
+}

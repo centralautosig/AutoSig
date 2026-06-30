@@ -1,0 +1,270 @@
+{
+  "name": "SIG — A: Novo Pedido (notifica SIG + aluno)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sig-requerimento",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "23cc7c0a-7cb7-410c-b56a-290a844101b7",
+      "name": "Webhook — Novo Pedido",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        32
+      ],
+      "webhookId": "51ba86a0-3299-411d-b577-20a9e3ae9fb7"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {}
+      },
+      "id": "acb0b031-c9b1-42c7-801b-1bcdcf33a19f",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\n\nconst tipo     = body.tipo_requerimento === 'equivalencia' ? 'Equivalência' : 'Validação';\nconst appUrl   = 'https://sigv-2-8wj41mu1r-moniquer-ms-projects.vercel.app/';\nconst sigEmail = 'sig.cts.ara@contato.ufsc.br';\nconst linkCard = `${appUrl}/requerimento/${body.requerimento_id}`;\n\nconst dataEnvio = new Date(body.data_envio).toLocaleString('pt-BR', {\n  timeZone: 'America/Sao_Paulo',\n  day: '2-digit', month: '2-digit', year: 'numeric',\n  hour: '2-digit', minute: '2-digit'\n});\n\nconst disciplinas = (body.validacoes || []).map((v, i) => {\n  const cursadas = (v.disciplinas_cursadas || []).map(c => `${c.codigo || ''} ${c.nome || ''}`.trim()).join(', ');\n  return `  ${i + 1}. ${v.disciplina_ufsc?.codigo || ''} ${v.disciplina_ufsc?.nome || ''} ← ${cursadas || '(sem disciplina cursada)'}`;\n}).join('\\n');\n\n// ── Email para a SIG ──────────────────────────────────────────────────────────\nconst htmlSIG = `\n<div style=\"font-family:sans-serif;font-size:14px;color:#1e293b\">\n<p>Um novo requerimento foi recebido no sistema SIG.</p>\n<table style=\"border-collapse:collapse\">\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Nº do pedido</td><td><strong>#${body.requerimento_id}</strong></td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Tipo</td><td>${tipo}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Aluno</td><td>${body.aluno?.nome || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Matrícula</td><td>${body.aluno?.matricula || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Curso</td><td>${body.aluno?.curso || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">E-mail</td><td>${body.aluno?.email || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Telefone</td><td>${body.aluno?.telefone || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Enviado em</td><td>${dataEnvio}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Disciplinas</td><td>${body.total_validacoes || 0} solicitada(s)</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Documentos</td><td>${body.total_documentos || 0} anexado(s)</td></tr>\n</table>\n<pre style=\"background:#f8fafc;padding:12px;border-radius:6px;font-size:13px;margin-top:12px\">${disciplinas}</pre>\n<p><a href=\"${linkCard}\" style=\"background:#00499f;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold\">→ Ver pedido no painel</a></p>\n<p style=\"color:#94a3b8;font-size:12px\">Sistema SIG — UFSC Araranguá</p>\n</div>`;\n\n// ── Email de confirmação para o aluno ─────────────────────────────────────────\nconst listaDisc = (body.validacoes || []).map((v, i) =>\n  `<li style=\"margin-bottom:4px\">${v.disciplina_ufsc?.codigo || ''} — ${v.disciplina_ufsc?.nome || ''}</li>`\n).join('');\n\nconst htmlAluno = `\n<div style=\"font-family:sans-serif;font-size:14px;color:#1e293b\">\n<p>Olá${body.aluno?.nome ? ', ' + body.aluno.nome.split(' ')[0] : ''},</p>\n<p>Seu pedido de <strong>${tipo} de Disciplinas</strong> foi recebido com sucesso pela SIG — UFSC Araranguá.</p>\n\n<table style=\"border-collapse:collapse;background:#f8fafc;border-radius:8px;padding:12px\">\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Nº do pedido</td><td><strong>#${body.requerimento_id}</strong></td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Tipo</td><td>${tipo}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Curso</td><td>${body.aluno?.curso || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Enviado em</td><td>${dataEnvio}</td></tr>\n</table>\n\n<p style=\"margin-top:16px\"><strong>Disciplinas solicitadas:</strong></p>\n<ul style=\"padding-left:20px;color:#334155\">${listaDisc}</ul>\n\n<p style=\"margin-top:16px\">Seu pedido passará por análise e você será notificado por e-mail quando houver movimentação.</p>\n<p>Em caso de dúvidas, entre em contato com a SIG pelo e-mail <a href=\"mailto:${sigEmail}\">${sigEmail}</a>.</p>\n\n<p style=\"margin-top:24px;color:#94a3b8;font-size:12px\">Este é um e-mail automático — Sistema SIG — UFSC Araranguá</p>\n</div>`;\n\nreturn [{\n  json: {\n    // SIG\n    sig_to:      sigEmail,\n    sig_subject: `[SIG] Novo requerimento de ${tipo} — ${body.aluno?.nome || 'Aluno'} (${body.aluno?.curso || ''})`,\n    sig_html:    htmlSIG,\n    // Aluno\n    aluno_to:      body.aluno?.email || null,\n    aluno_subject: `[UFSC SIG] Recebemos seu pedido de ${tipo} — #${body.requerimento_id}`,\n    aluno_html:    htmlAluno,\n  }\n}];\n"
+      },
+      "id": "2256fd05-6a0f-4879-8dee-daee13b83e48",
+      "name": "Montar Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.aluno_to }}",
+        "subject": "={{ $json.aluno_subject }}",
+        "message": "={{ $json.aluno_html }}",
+        "options": {}
+      },
+      "id": "731bcdb9-0278-4851-8024-7d66dc01c0cd",
+      "name": "Gmail — Confirmar Aluno",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        256,
+        0
+      ],
+      "webhookId": "b3b56de3-7f8e-4735-9514-fcd2be3256f0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DMtbQ4CZhcE6bzLv",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.sig_to }}",
+        "subject": "={{ $json.sig_subject }}",
+        "message": "={{ $json.sig_html }}",
+        "options": {}
+      },
+      "id": "90fc767a-c73a-4a9e-bf00-dd15673c8b36",
+      "name": "Gmail — Notificar SIG1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -208
+      ],
+      "webhookId": "b67166ff-c415-49c1-9647-3fde33423ac7",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DMtbQ4CZhcE6bzLv",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Webhook — Novo Pedido": [
+      {
+        "json": {
+          "headers": {
+            "connection": "keep-alive",
+            "host": "n8n.pide.ufsc.br",
+            "x-forwarded-scheme": "https",
+            "x-forwarded-proto": "https",
+            "x-forwarded-for": "201.76.2.144",
+            "x-real-ip": "201.76.2.144",
+            "content-length": "2276",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+            "sec-ch-ua": "\"Google Chrome\";v=\"149\", \"Chromium\";v=\"149\", \"Not)A;Brand\";v=\"24\"",
+            "content-type": "application/json",
+            "sec-ch-ua-mobile": "?0",
+            "accept": "*/*",
+            "origin": "http://localhost:5173",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-dest": "empty",
+            "referer": "http://localhost:5173/",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "accept-language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "requerimento_id": 21,
+            "tipo_requerimento": "validacao",
+            "data_envio": "2026-06-29T07:12:54.682Z",
+            "aluno": {
+              "nome": "Monique R Moraes",
+              "matricula": "19102195",
+              "cpf": "123.766.966-90",
+              "curso": "Tecnologias da Informação e Comunicação",
+              "email": "moniquedemoraes@hotmail.com",
+              "telefone": "(35) 99170-9711"
+            },
+            "total_validacoes": 2,
+            "total_documentos": 4,
+            "validacoes": [
+              {
+                "indice": 1,
+                "tipo": "externa",
+                "disciplina_ufsc": {
+                  "codigo": "TIC1101",
+                  "nome": "Fundamentos de Redes de Computadores"
+                },
+                "justificativa": "Cursei Redes de Computadores I no IFSC campus Florianópolis com aproveitamento de 8,5. A ementa cobre todos os tópicos de TIC1101, incluindo modelo de camadas, endereçamento e protocolos de roteamento, conforme comparativo em anexo.",
+                "disciplinas_cursadas": [
+                  {
+                    "codigo": "RDE0021",
+                    "nome": "Redes de Computadores I",
+                    "instituicao": "Instituto Federal de Santa Catarina — IFSC",
+                    "carga_horaria": "60",
+                    "creditos": "3",
+                    "ementa": "Modelo OSI e TCP/IP, endereçamento IPv4/IPv6, sub-redes, protocolos de enlace e rede, roteamento estático e dinâmico (RIP, OSPF), introdução a switches e VLANs."
+                  }
+                ]
+              },
+              {
+                "indice": 2,
+                "tipo": "interna",
+                "disciplina_ufsc": {
+                  "codigo": "EES7513",
+                  "nome": "Algoritmos e Programação"
+                },
+                "justificativa": "Cursei a disciplina INE5401 no curso de Sistemas de Informação na UFSC Florianópolis antes de solicitar transferência de curso. O conteúdo abrange estruturas de controle, funções e introdução a algoritmos, contemplando integralmente a ementa de EES7513.",
+                "disciplinas_cursadas": [
+                  {
+                    "codigo": "INE5401",
+                    "nome": "Introdução à Ciência da Computação",
+                    "instituicao": null,
+                    "carga_horaria": "72",
+                    "creditos": "4",
+                    "ementa": null
+                  }
+                ]
+              }
+            ],
+            "documentos": [
+              {
+                "categoria": "req_assinado",
+                "storage_path": "21/req_assinado/formulario-validacao-coord-12376696690.pdf",
+                "nome_original": "formulario-validacao-coord-12376696690.pdf"
+              },
+              {
+                "categoria": "historico",
+                "storage_path": "21/historico/requerimento-validacao-12376696690.pdf",
+                "nome_original": "requerimento-validacao-12376696690.pdf"
+              },
+              {
+                "categoria": "programa",
+                "storage_path": "21/programa/formulario-validacao-coord-12376696690.pdf",
+                "nome_original": "formulario-validacao-coord-12376696690.pdf"
+              },
+              {
+                "categoria": "controle",
+                "storage_path": "21/controle/formulario-validacao-coord-12376696690.pdf",
+                "nome_original": "formulario-validacao-coord-12376696690.pdf"
+              }
+            ]
+          },
+          "webhookUrl": "https://n8n.pide.ufsc.br/webhook/sig-requerimento",
+          "executionMode": "production"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook — Novo Pedido": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Montar Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Emails": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Notificar SIG1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Gmail — Confirmar Aluno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "9057006d-12e4-4c16-9c71-cb3768e8b8e7",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a5cdf96f7b6a04189e6639e96fc53903cc35dde130d922c9aa9a66dc9b5efe94"
+  },
+  "nodeGroups": [],
+  "id": "LRJNar6d7eYXTBF3",
+  "tags": [
+    {
+      "updatedAt": "2026-06-28T23:41:19.064Z",
+      "createdAt": "2026-06-28T23:41:19.064Z",
+      "id": "NyyKTuDST8ZD4jjy",
+      "name": "Notificação"
+    },
+    {
+      "updatedAt": "2026-06-28T23:41:35.938Z",
+      "createdAt": "2026-06-28T23:41:35.938Z",
+      "id": "ST7owHrZetUw1VWl",
+      "name": "Interno"
+    }
+  ]
+}

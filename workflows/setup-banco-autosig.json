@@ -1,0 +1,323 @@
+{
+  "name": "SIG · Setup banco autosig (estrutura completa)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 🏗️ Setup do banco autosig\n\nEste workflow cria **toda a estrutura** do banco `autosig` (tabelas, índices, triggers, view).\n\n### Pré-requisitos\n1. PostgreSQL rodando em `localhost:5432` com o banco `autosig` criado:\n   ```sql\n   CREATE DATABASE autosig;\n   ```\n2. Credencial Postgres no n8n com o nome **`Postgres autosig`** apontando para esse banco.\n\n### Como usar\n1. Importe este workflow no n8n (`Workflows > Import from File`).\n2. Em qualquer nó Postgres, clique e atribua a credencial **`Postgres autosig`** (basta fazer uma vez — as outras herdam).\n3. Clique em **`Execute Workflow`** no nó **Manual Trigger**.\n4. Em ~3 segundos: 7 tabelas + 2 funções + triggers + 1 view criados.\n\nO workflow é **idempotente**: pode rodar várias vezes sem quebrar nada (`CREATE ... IF NOT EXISTS`).\n\n👉 Compartilhe este JSON com a UFSC para que repliquem a estrutura.",
+        "height": 320,
+        "width": 540
+      },
+      "id": "11111111-1111-1111-1111-111111111111",
+      "name": "📖 Instruções",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, 80]
+    },
+    {
+      "parameters": {},
+      "id": "22222222-2222-2222-2222-222222222222",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 460]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 0. Schema, extensões e search_path\n-- Garante que o schema public existe, está no search_path e que o usuário tem permissão.\nCREATE SCHEMA IF NOT EXISTS public;\nGRANT ALL ON SCHEMA public TO CURRENT_USER;\nSET search_path TO public;\n\nCREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";\nCREATE EXTENSION IF NOT EXISTS \"pgcrypto\";",
+        "options": {}
+      },
+      "id": "33333333-3333-3333-3333-333333333333",
+      "name": "0. Extensões",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 1. Tabela usuarios (aluno, coordenacao, sig)\nCREATE TABLE IF NOT EXISTS usuarios (\n    id            SERIAL PRIMARY KEY,\n    email         VARCHAR(255) NOT NULL UNIQUE,\n    nome          VARCHAR(255),\n    perfil        VARCHAR(20)  NOT NULL DEFAULT 'aluno'\n                  CHECK (perfil IN ('aluno','coordenacao','sig')),\n    curso         VARCHAR(100),\n    ativo         BOOLEAN      NOT NULL DEFAULT TRUE,\n    ultimo_login  TIMESTAMPTZ,\n    criado_em     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),\n    atualizado_em TIMESTAMPTZ  NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_usuarios_email  ON usuarios(email);\nCREATE INDEX IF NOT EXISTS idx_usuarios_perfil ON usuarios(perfil);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444441",
+      "name": "1. usuarios",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [680, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 2. Tabela magic_link_tokens (autenticação sem senha)\nCREATE TABLE IF NOT EXISTS magic_link_tokens (\n    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),\n    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,\n    token_hash  VARCHAR(255) NOT NULL,\n    expira_em   TIMESTAMPTZ  NOT NULL,\n    usado       BOOLEAN      NOT NULL DEFAULT FALSE,\n    usado_em    TIMESTAMPTZ,\n    ip_origem   VARCHAR(45),\n    user_agent  TEXT,\n    criado_em   TIMESTAMPTZ  NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_mlt_usuario ON magic_link_tokens(usuario_id);\nCREATE INDEX IF NOT EXISTS idx_mlt_token   ON magic_link_tokens(token_hash);\nCREATE INDEX IF NOT EXISTS idx_mlt_expira  ON magic_link_tokens(expira_em);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444442",
+      "name": "2. magic_link_tokens",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [900, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 3. Tabela requerimentos (cabeçalho do pedido)\nCREATE TABLE IF NOT EXISTS requerimentos (\n    id                 SERIAL PRIMARY KEY,\n    protocolo          VARCHAR(50)  NOT NULL UNIQUE,\n    aluno_id           INTEGER REFERENCES usuarios(id),\n    nome_aluno         VARCHAR(255) NOT NULL,\n    matricula          VARCHAR(50)  NOT NULL,\n    cpf                VARCHAR(20),\n    curso              VARCHAR(100) NOT NULL,\n    email              VARCHAR(255) NOT NULL,\n    telefone           VARCHAR(30),\n    status             VARCHAR(30)  NOT NULL DEFAULT 'novo'\n                       CHECK (status IN (\n                           'novo','em_revisao_ia','triagem_sig',\n                           'em_analise_coord','aprovado','rejeitado',\n                           'revisao_solicitada','cancelado'\n                       )),\n    payload_json       JSONB        NOT NULL,\n    sumario_ia         JSONB,\n    sumario_ia_em      TIMESTAMPTZ,\n    sumario_ia_modelo  VARCHAR(100),\n    decisao_final      VARCHAR(30),\n    decisao_final_por  INTEGER REFERENCES usuarios(id),\n    decisao_final_em   TIMESTAMPTZ,\n    decisao_final_nota TEXT,\n    criado_em          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),\n    atualizado_em      TIMESTAMPTZ  NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_req_status    ON requerimentos(status);\nCREATE INDEX IF NOT EXISTS idx_req_protocolo ON requerimentos(protocolo);\nCREATE INDEX IF NOT EXISTS idx_req_email     ON requerimentos(email);\nCREATE INDEX IF NOT EXISTS idx_req_curso     ON requerimentos(curso);\nCREATE INDEX IF NOT EXISTS idx_req_criado    ON requerimentos(criado_em DESC);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444443",
+      "name": "3. requerimentos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1120, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 4. Tabela validacoes (1 por disciplina UFSC pedida)\nCREATE TABLE IF NOT EXISTS validacoes (\n    id                 SERIAL PRIMARY KEY,\n    requerimento_id    INTEGER NOT NULL REFERENCES requerimentos(id) ON DELETE CASCADE,\n    indice             INTEGER NOT NULL,\n    tipo               VARCHAR(20) NOT NULL CHECK (tipo IN ('interna','externa')),\n    ufsc_codigo        VARCHAR(20),\n    ufsc_nome          VARCHAR(255),\n    justificativa      TEXT,\n    decisao            VARCHAR(30) CHECK (decisao IN ('aprovado','rejeitado','pendente') OR decisao IS NULL),\n    decisao_por        INTEGER REFERENCES usuarios(id),\n    decisao_em         TIMESTAMPTZ,\n    decisao_observacao TEXT,\n    ia_veredicto       VARCHAR(30),\n    ia_confianca       NUMERIC(3,2),\n    ia_payload         JSONB,\n    criado_em          TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_val_req ON validacoes(requerimento_id);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444444",
+      "name": "4. validacoes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 5. Tabela disciplinas_cursadas\nCREATE TABLE IF NOT EXISTS disciplinas_cursadas (\n    id             SERIAL PRIMARY KEY,\n    validacao_id   INTEGER NOT NULL REFERENCES validacoes(id) ON DELETE CASCADE,\n    codigo         VARCHAR(40),\n    nome           VARCHAR(255),\n    instituicao    VARCHAR(255),\n    carga_horaria  VARCHAR(10),\n    creditos       VARCHAR(10),\n    ementa         TEXT,\n    criado_em      TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_disc_val ON disciplinas_cursadas(validacao_id);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444445",
+      "name": "5. disciplinas_cursadas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1560, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 6. Tabela anexos (PDFs, comprovantes)\nCREATE TABLE IF NOT EXISTS anexos (\n    id              SERIAL PRIMARY KEY,\n    requerimento_id INTEGER NOT NULL REFERENCES requerimentos(id) ON DELETE CASCADE,\n    categoria       VARCHAR(50) NOT NULL CHECK (categoria IN (\n                        'req_assinado','historico','programa','controle','certif','gerado_pelo_sistema'\n                    )),\n    nome_original   VARCHAR(255),\n    mime_type       VARCHAR(100),\n    tamanho_bytes   BIGINT,\n    storage_backend VARCHAR(20) NOT NULL DEFAULT 'minio'\n                    CHECK (storage_backend IN ('minio','filesystem','postgres')),\n    storage_path    TEXT NOT NULL,\n    hash_sha256     VARCHAR(64),\n    enviado_por     INTEGER REFERENCES usuarios(id),\n    enviado_em      TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_anex_req       ON anexos(requerimento_id);\nCREATE INDEX IF NOT EXISTS idx_anex_categoria ON anexos(categoria);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444446",
+      "name": "6. anexos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1780, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 7. Tabela eventos_auditoria (append-only)\nCREATE TABLE IF NOT EXISTS eventos_auditoria (\n    id              BIGSERIAL PRIMARY KEY,\n    requerimento_id INTEGER REFERENCES requerimentos(id) ON DELETE CASCADE,\n    usuario_id      INTEGER REFERENCES usuarios(id),\n    tipo_evento     VARCHAR(60) NOT NULL,\n    descricao       TEXT,\n    detalhes        JSONB,\n    ip_origem       VARCHAR(45),\n    criado_em       TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\n\nCREATE INDEX IF NOT EXISTS idx_audit_req     ON eventos_auditoria(requerimento_id);\nCREATE INDEX IF NOT EXISTS idx_audit_usuario ON eventos_auditoria(usuario_id);\nCREATE INDEX IF NOT EXISTS idx_audit_tipo    ON eventos_auditoria(tipo_evento);\nCREATE INDEX IF NOT EXISTS idx_audit_criado  ON eventos_auditoria(criado_em DESC);",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444447",
+      "name": "7. eventos_auditoria",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2000, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 8. Função + triggers para manter `atualizado_em` automaticamente\nCREATE OR REPLACE FUNCTION trg_set_updated_at()\nRETURNS TRIGGER AS $$\nBEGIN\n    NEW.atualizado_em = NOW();\n    RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql;\n\nDROP TRIGGER IF EXISTS usuarios_updated ON usuarios;\nCREATE TRIGGER usuarios_updated\n    BEFORE UPDATE ON usuarios\n    FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();\n\nDROP TRIGGER IF EXISTS requerimentos_updated ON requerimentos;\nCREATE TRIGGER requerimentos_updated\n    BEFORE UPDATE ON requerimentos\n    FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444448",
+      "name": "8. Triggers updated_at",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2220, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 9. Função + trigger de auditoria automática de mudança de status\nCREATE OR REPLACE FUNCTION trg_log_status_change()\nRETURNS TRIGGER AS $$\nBEGIN\n    IF OLD.status IS DISTINCT FROM NEW.status THEN\n        INSERT INTO eventos_auditoria\n            (requerimento_id, tipo_evento, descricao, detalhes)\n        VALUES (\n            NEW.id,\n            'status_alterado',\n            'Status alterado de ' || OLD.status || ' para ' || NEW.status,\n            jsonb_build_object('de', OLD.status, 'para', NEW.status)\n        );\n    END IF;\n    RETURN NEW;\nEND;\n$$ LANGUAGE plpgsql;\n\nDROP TRIGGER IF EXISTS requerimentos_status_log ON requerimentos;\nCREATE TRIGGER requerimentos_status_log\n    AFTER UPDATE OF status ON requerimentos\n    FOR EACH ROW EXECUTE FUNCTION trg_log_status_change();",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-444444444449",
+      "name": "9. Trigger status log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2440, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 10. View consolidada para o kanban\nCREATE OR REPLACE VIEW vw_requerimentos_kanban AS\nSELECT\n    r.id,\n    r.protocolo,\n    r.status,\n    r.nome_aluno,\n    r.curso,\n    r.email,\n    r.criado_em,\n    r.atualizado_em,\n    COUNT(DISTINCT v.id) AS total_validacoes,\n    COALESCE((r.sumario_ia ->> 'veredicto'), 'pendente') AS ia_veredicto,\n    COALESCE((r.sumario_ia ->> 'confianca')::numeric, NULL) AS ia_confianca,\n    EXTRACT(EPOCH FROM (NOW() - r.criado_em))/3600 AS horas_em_aberto\nFROM requerimentos r\nLEFT JOIN validacoes v ON v.requerimento_id = r.id\nGROUP BY r.id;",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-44444444444a",
+      "name": "10. View kanban",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2660, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- 11. Verificação final: lista tudo que foi criado\nSELECT\n    'tabela' AS objeto_tipo,\n    tablename AS objeto_nome\nFROM pg_tables\nWHERE schemaname = 'public'\n\nUNION ALL\n\nSELECT\n    'view',\n    viewname\nFROM pg_views\nWHERE schemaname = 'public'\n\nUNION ALL\n\nSELECT\n    'função',\n    proname\nFROM pg_proc\nWHERE pronamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'public')\n  AND proname IN ('trg_set_updated_at','trg_log_status_change')\n\nORDER BY objeto_tipo, objeto_nome;",
+        "options": {}
+      },
+      "id": "44444444-4444-4444-4444-44444444444b",
+      "name": "11. Verificação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2880, 460],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-autosig",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "status",
+              "value": "✅ Banco autosig configurado",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "objetos_criados",
+              "value": "={{ $json }}",
+              "type": "object"
+            },
+            {
+              "id": "a3",
+              "name": "proximo_passo",
+              "value": "Importe agora o workflow `sig-requerimento.json` para receber os pedidos do formulário.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "55555555-5555-5555-5555-555555555555",
+      "name": "Resumo Final",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [3100, 460]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "0. Extensões", "type": "main", "index": 0 }]]
+    },
+    "0. Extensões": {
+      "main": [[{ "node": "1. usuarios", "type": "main", "index": 0 }]]
+    },
+    "1. usuarios": {
+      "main": [[{ "node": "2. magic_link_tokens", "type": "main", "index": 0 }]]
+    },
+    "2. magic_link_tokens": {
+      "main": [[{ "node": "3. requerimentos", "type": "main", "index": 0 }]]
+    },
+    "3. requerimentos": {
+      "main": [[{ "node": "4. validacoes", "type": "main", "index": 0 }]]
+    },
+    "4. validacoes": {
+      "main": [[{ "node": "5. disciplinas_cursadas", "type": "main", "index": 0 }]]
+    },
+    "5. disciplinas_cursadas": {
+      "main": [[{ "node": "6. anexos", "type": "main", "index": 0 }]]
+    },
+    "6. anexos": {
+      "main": [[{ "node": "7. eventos_auditoria", "type": "main", "index": 0 }]]
+    },
+    "7. eventos_auditoria": {
+      "main": [[{ "node": "8. Triggers updated_at", "type": "main", "index": 0 }]]
+    },
+    "8. Triggers updated_at": {
+      "main": [[{ "node": "9. Trigger status log", "type": "main", "index": 0 }]]
+    },
+    "9. Trigger status log": {
+      "main": [[{ "node": "10. View kanban", "type": "main", "index": 0 }]]
+    },
+    "10. View kanban": {
+      "main": [[{ "node": "11. Verificação", "type": "main", "index": 0 }]]
+    },
+    "11. Verificação": {
+      "main": [[{ "node": "Resumo Final", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "tags": [
+    { "name": "sig" },
+    { "name": "setup" },
+    { "name": "postgres" }
+  ]
+}

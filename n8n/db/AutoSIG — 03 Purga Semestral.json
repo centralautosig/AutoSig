@@ -1,0 +1,620 @@
+{
+  "name": "AutoSIG — 03 Purga Semestral",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4b03a1a1-e962-41b5-a743-8af600cf05a0",
+      "name": "Executar Manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1680,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?status=eq.concluido&select=id",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "04de6fb7-6028-46c3-9617-58bd014084de",
+      "name": "Supabase: GET Concluídos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -1440,
+        240
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nconst ids = rows.map(r => r.id).filter(Boolean);\nreturn [{ json: { ids, idsStr: ids.join(','), count: ids.length } }];"
+      },
+      "id": "b27098b4-50b7-47c5-a26c-63ffaf7b88e6",
+      "name": "Code: Preparar IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "55765752-b45d-473e-a57f-c8acdb87d9c3",
+      "name": "IF: Tem Concluídos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT supabase_id FROM workflow.requerimentos WHERE supabase_id = ANY(ARRAY[{{ $json.idsStr }}]::bigint[]) AND status = 'concluido'",
+        "options": {}
+      },
+      "id": "db8adfe2-d2ee-45c7-9303-44cddab689a7",
+      "name": "PG: Verificar no Arquivo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        128
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const pgRows = $input.all().map(i => i.json);\nconst verifiedIds = pgRows.map(r => Number(r.supabase_id));\nconst prepNode = $('Code: Preparar IDs').first().json;\nconst allIds = prepNode.ids.map(Number);\nconst errorIds = allIds.filter(id => !verifiedIds.includes(id));\nreturn [{ json: { verified: verifiedIds, verifiedStr: verifiedIds.join(','), errors: errorIds, countVerified: verifiedIds.length, countErrors: errorIds.length } }];"
+      },
+      "id": "5967573f-98c1-4b5e-b341-ca614665bbcd",
+      "name": "Code: Separar Verificados / Erros",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.countVerified }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b45ae110-e5a7-411b-89a4-df27554415e9",
+      "name": "IF: Tem Verificados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/disciplinas_cursadas?validacao_id=in.({{ $json.valIdsStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2720744e-518a-40a0-bff8-73657ae56837",
+      "name": "HTTP: DELETE disciplinas_cursadas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/validacoes?requerimento_id=in.({{ $json.verifiedStr }})&select=id",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "2b098795-bf89-4008-9317-136bfdec564b",
+      "name": "Supabase: GET IDs validacoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = Array.isArray(input) ? input : $input.all().map(i => i.json);\nconst valIds = rows.map(r => r.id).filter(Boolean);\nconst verifiedStr = $('Code: Separar Verificados / Erros').first().json.verifiedStr;\nreturn [{ json: { valIds, valIdsStr: valIds.join(','), verifiedStr, hasVal: valIds.length > 0 } }];"
+      },
+      "id": "dc6323aa-d919-4456-83d8-751a14a2eb08",
+      "name": "Code: Preparar IDs validacoes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/validacoes?requerimento_id=in.({{ $('Code: Separar Verificados / Erros').first().json.verifiedStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1832be24-476d-4ff9-9871-07872500c1a1",
+      "name": "HTTP: DELETE validacoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/anexos?requerimento_id=in.({{ $('Code: Separar Verificados / Erros').first().json.verifiedStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3ee0b7c2-77fe-4ef5-b8e8-7a2346883181",
+      "name": "HTTP: DELETE anexos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/eventos_auditoria?requerimento_id=in.({{ $('Code: Separar Verificados / Erros').first().json.verifiedStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "97945c66-3321-43f4-bd96-5b8ec4c60a9c",
+      "name": "HTTP: DELETE eventos_auditoria",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?id=in.({{ $('Code: Separar Verificados / Erros').first().json.verifiedStr }})",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "025a2812-32d1-44d8-9e59-e312330cb130",
+      "name": "HTTP: DELETE requerimentos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1440,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RgC0IyXOHHTPPaZX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "b597260c-2f72-495e-8d68-c990352a0ce9",
+      "name": "Sem Verificados",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c3ce9f37-38fa-4909-9221-99735f49f0bb",
+      "name": "Sem Concluídos",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = new Date().toLocaleDateString('pt-BR');\nlet deletados = 0, erros = 0, errorIds = [];\ntry { const sep = $('Code: Separar Verificados / Erros').first().json; deletados = sep.countVerified || 0; erros = sep.countErrors || 0; errorIds = sep.errors || []; } catch(e) {}\nconst icon = erros > 0 ? '⚠️' : '✅';\nlet errosHtml = '';\nif (errorIds.length) errosHtml = `<p><b>⚠️ IDs não encontrados no PostgreSQL (NÃO deletados):</b></p><ul>${errorIds.map(id => `<li>ID ${id}</li>`).join('')}</ul>`;\nconst html = `<h2>${icon} AutoSIG — Purga Semestral — ${data}</h2><table border='1' cellpadding='6' style='border-collapse:collapse'><tr><td><b>Requerimentos concluídos removidos do Supabase</b></td><td>${deletados}</td></tr><tr><td><b>Erros (não removidos)</b></td><td>${erros}</td></tr></table>${errosHtml}<p>A remoção foi feita em cascata: <code>disciplinas_cursadas → validacoes → anexos → eventos_auditoria → requerimentos</code>.</p><p style='color:#888;font-size:12px'>Todos os dados estão preservados no PostgreSQL de arquivo antes da remoção.</p>`;\nreturn [{ json: { html, subject: `${icon} AutoSIG — Purga Semestral ${data}` } }];"
+      },
+      "id": "cf9e426c-56ef-4431-ac05-dfc3df49d612",
+      "name": "Code: Montar Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "central.autosig@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "0097c304-90a0-4f04-92dd-7ccafdce17f2",
+      "name": "Gmail: Relatório Purga",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        0
+      ],
+      "webhookId": "d5b33c64-232c-4eaf-a69f-e9b8a9585a48",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ttHNqSUtrv2IFxIv",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Executar Manualmente": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET Concluídos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET Concluídos": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar IDs": {
+      "main": [
+        [
+          {
+            "node": "IF: Tem Concluídos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tem Concluídos?": {
+      "main": [
+        [
+          {
+            "node": "PG: Verificar no Arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Concluídos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PG: Verificar no Arquivo": {
+      "main": [
+        [
+          {
+            "node": "Code: Separar Verificados / Erros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Separar Verificados / Erros": {
+      "main": [
+        [
+          {
+            "node": "IF: Tem Verificados?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tem Verificados?": {
+      "main": [
+        [
+          {
+            "node": "Supabase: GET IDs validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem Verificados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase: GET IDs validacoes": {
+      "main": [
+        [
+          {
+            "node": "Code: Preparar IDs validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Preparar IDs validacoes": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE disciplinas_cursadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE disciplinas_cursadas": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE validacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE validacoes": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE anexos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE anexos": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE eventos_auditoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE eventos_auditoria": {
+      "main": [
+        [
+          {
+            "node": "HTTP: DELETE requerimentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: DELETE requerimentos": {
+      "main": [
+        [
+          {
+            "node": "Code: Montar Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem Verificados": {
+      "main": [
+        []
+      ]
+    },
+    "Code: Montar Email": {
+      "main": [
+        [
+          {
+            "node": "Gmail: Relatório Purga",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f28119da-1e87-42ea-96e9-c82b1479fa1e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f2db678a49916d695315f288bc9c208949bdfa17effed72f7d97aac6d880d0b"
+  },
+  "id": "WObMBbe5vMtrXeYE",
+  "tags": [
+    {
+      "name": "AutoSIG",
+      "id": "M3y8iYUb46spy8hK",
+      "updatedAt": "2026-06-29T21:37:26.654Z",
+      "createdAt": "2026-06-29T21:37:26.654Z"
+    }
+  ]
+}

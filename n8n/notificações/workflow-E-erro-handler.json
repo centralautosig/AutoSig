@@ -1,0 +1,55 @@
+{
+  "name": "SIG — E: Error Handler",
+  "nodes": [
+    {
+      "id": "e1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "parameters": {}
+    },
+    {
+      "id": "e2",
+      "name": "Montar Email de Erro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300],
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\n\nconst workflowName = err.workflow?.name   || 'Desconhecido';\nconst workflowId   = err.workflow?.id     || '';\nconst execId       = err.execution?.id    || '';\nconst execUrl      = err.execution?.url   || `http://localhost:5678/workflow/${workflowId}/executions/${execId}`;\nconst lastNode     = err.execution?.lastNodeExecuted || err.node?.name || 'não identificado';\nconst errorMsg     = err.execution?.error?.message   || err.error?.message || 'sem mensagem';\nconst errorStack   = err.execution?.error?.stack     || '';\nconst mode         = err.execution?.mode  || '—';\n\nconst agora = new Date().toLocaleString('pt-BR', {\n  timeZone: 'America/Sao_Paulo',\n  day: '2-digit', month: '2-digit', year: 'numeric',\n  hour: '2-digit', minute: '2-digit', second: '2-digit'\n});\n\n// Resumo curto para o assunto (sem data — Gmail agrupa pela thread do assunto)\nconst subject = `[AutoSIG] ⚠️ Erro — ${workflowName}`;\n\nconst stackHtml = errorStack\n  ? `<details style=\"margin-top:8px\">\n      <summary style=\"cursor:pointer;color:#64748b;font-size:12px\">Stack trace</summary>\n      <pre style=\"background:#fef2f2;padding:10px;border-radius:4px;font-size:11px;overflow-x:auto;white-space:pre-wrap\">${errorStack}</pre>\n    </details>`\n  : '';\n\nconst html = `\n<div style=\"font-family:sans-serif;font-size:14px;color:#1e293b\">\n\n<div style=\"background:#fef2f2;border-left:4px solid #ef4444;padding:12px 16px;border-radius:4px;margin-bottom:16px\">\n  <strong style=\"color:#dc2626\">⚠️ Falha na execução de workflow</strong>\n</div>\n\n<table style=\"border-collapse:collapse;width:100%\">\n  <tr style=\"background:#f8fafc\">\n    <td style=\"padding:6px 12px;color:#64748b;width:160px\">Workflow</td>\n    <td style=\"padding:6px 12px\"><strong>${workflowName}</strong></td>\n  </tr>\n  <tr>\n    <td style=\"padding:6px 12px;color:#64748b\">Nó com falha</td>\n    <td style=\"padding:6px 12px\"><code style=\"background:#f1f5f9;padding:2px 6px;border-radius:3px\">${lastNode}</code></td>\n  </tr>\n  <tr style=\"background:#f8fafc\">\n    <td style=\"padding:6px 12px;color:#64748b\">Mensagem</td>\n    <td style=\"padding:6px 12px;color:#dc2626\">${errorMsg}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:6px 12px;color:#64748b\">Modo</td>\n    <td style=\"padding:6px 12px\">${mode}</td>\n  </tr>\n  <tr style=\"background:#f8fafc\">\n    <td style=\"padding:6px 12px;color:#64748b\">Data/hora</td>\n    <td style=\"padding:6px 12px\">${agora}</td>\n  </tr>\n  <tr>\n    <td style=\"padding:6px 12px;color:#64748b\">Execução</td>\n    <td style=\"padding:6px 12px\"><code style=\"font-size:12px\">#${execId}</code></td>\n  </tr>\n</table>\n\n${stackHtml}\n\n<p style=\"margin-top:20px\">\n  <a href=\"${execUrl}\" style=\"background:#1e40af;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold\">→ Ver execução no n8n</a>\n</p>\n\n<p style=\"color:#94a3b8;font-size:12px;margin-top:24px\">AutoSIG — Error Handler automático</p>\n</div>`;\n\nreturn [{ json: { subject, html } }];\n"
+      }
+    },
+    {
+      "id": "e3",
+      "name": "Gmail — Reportar Erro",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [720, 300],
+      "parameters": {
+        "sendTo": "central.autosing@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "SUBSTITUIR_ID_CREDENCIAL_GMAIL",
+          "name": "Gmail SIG"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{ "node": "Montar Email de Erro", "type": "main", "index": 0 }]]
+    },
+    "Montar Email de Erro": {
+      "main": [[{ "node": "Gmail — Reportar Erro", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "notes": "COMO CONFIGURAR COMO ERROR WORKFLOW:\n  1. Importe e ative este workflow\n  2. Em cada workflow (A, B, C, D): abra Settings → Error Workflow → selecione 'SIG — E: Error Handler'\n\nTHREAD DE E-MAIL:\n  O assunto é fixo por nome de workflow: '[AutoSIG] ⚠️ Erro — {nome}'\n  O Gmail agrupa automaticamente e-mails com o mesmo assunto + remetente na mesma thread,\n  mantendo o histórico de todas as falhas do mesmo workflow em uma conversa.\n\nDATOS DISPONÍVEIS NO ERROR TRIGGER:\n  execution.id, execution.url, execution.lastNodeExecuted,\n  execution.error.message, execution.error.stack,\n  workflow.id, workflow.name, execution.mode"
+}

@@ -1,0 +1,200 @@
+{
+  "name": "AutoSIG — 01 Criar Banco PostgreSQL",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d3703bd9-5522-41c6-9938-1124a4ef762d",
+      "name": "Executar Manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE SCHEMA IF NOT EXISTS workflow;\nCREATE SCHEMA IF NOT EXISTS referencia;\nCREATE SCHEMA IF NOT EXISTS controle;",
+        "options": {}
+      },
+      "id": "7ba137c3-1c33-4dfd-9117-892fb898cbf4",
+      "name": "1 — Criar Schemas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS workflow.usuarios (\n    id              UUID PRIMARY KEY,\n    email           TEXT,\n    nome            TEXT,\n    perfil          TEXT,\n    curso           TEXT,\n    ativo           BOOLEAN,\n    ultimo_login    TIMESTAMPTZ,\n    criado_em       TIMESTAMPTZ,\n    atualizado_em   TIMESTAMPTZ,\n    funcao          TEXT,\n    supabase_id     UUID,\n    sincronizado_em TIMESTAMPTZ DEFAULT NOW(),\n    origem          TEXT DEFAULT 'supabase'\n);\n\nCREATE TABLE IF NOT EXISTS workflow.requerimentos (\n    id                  BIGINT PRIMARY KEY,\n    aluno_id            UUID,\n    nome_aluno          TEXT,\n    matricula           TEXT,\n    cpf                 TEXT,\n    curso               TEXT,\n    email               TEXT,\n    telefone            TEXT,\n    status              TEXT,\n    tipo_requerimento   TEXT,\n    numero_processo     TEXT,\n    payload_json        JSONB,\n    sumario_ia          JSONB,\n    sumario_ia_em       TIMESTAMPTZ,\n    sumario_ia_modelo   TEXT,\n    decisao_final       TEXT,\n    decisao_final_por   UUID,\n    decisao_final_em    TIMESTAMPTZ,\n    decisao_final_nota  TEXT,\n    criado_em           TIMESTAMPTZ,\n    atualizado_em       TIMESTAMPTZ,\n    supabase_id         BIGINT,\n    sincronizado_em     TIMESTAMPTZ DEFAULT NOW(),\n    origem              TEXT DEFAULT 'supabase'\n);\n\nCREATE TABLE IF NOT EXISTS workflow.validacoes (\n    id                  BIGINT PRIMARY KEY,\n    requerimento_id     BIGINT,\n    indice              INTEGER,\n    tipo                TEXT,\n    ufsc_codigo         TEXT,\n    ufsc_nome           TEXT,\n    justificativa       TEXT,\n    decisao             TEXT,\n    decisao_por         UUID,\n    decisao_em          TIMESTAMPTZ,\n    decisao_observacao  TEXT,\n    ia_veredicto        TEXT,\n    ia_confianca        NUMERIC,\n    ia_payload          JSONB,\n    criado_em           TIMESTAMPTZ,\n    supabase_id         BIGINT,\n    sincronizado_em     TIMESTAMPTZ DEFAULT NOW(),\n    origem              TEXT DEFAULT 'supabase'\n);\n\nCREATE TABLE IF NOT EXISTS workflow.disciplinas_cursadas (\n    id              BIGINT PRIMARY KEY,\n    validacao_id    BIGINT,\n    codigo          TEXT,\n    nome            TEXT,\n    instituicao     TEXT,\n    carga_horaria   TEXT,\n    creditos        TEXT,\n    ementa          TEXT,\n    criado_em       TIMESTAMPTZ,\n    supabase_id     BIGINT,\n    sincronizado_em TIMESTAMPTZ DEFAULT NOW(),\n    origem          TEXT DEFAULT 'supabase'\n);\n\nCREATE TABLE IF NOT EXISTS workflow.anexos (\n    id              BIGINT PRIMARY KEY,\n    requerimento_id BIGINT,\n    categoria       TEXT,\n    nome_original   TEXT,\n    mime_type       TEXT,\n    tamanho_bytes   BIGINT,\n    storage_path    TEXT,\n    hash_sha256     TEXT,\n    enviado_por     UUID,\n    enviado_em      TIMESTAMPTZ,\n    supabase_id     BIGINT,\n    sincronizado_em TIMESTAMPTZ DEFAULT NOW(),\n    origem          TEXT DEFAULT 'supabase'\n);\n\nCREATE TABLE IF NOT EXISTS workflow.eventos_auditoria (\n    id              BIGINT PRIMARY KEY,\n    requerimento_id BIGINT,\n    usuario_id      UUID,\n    tipo_evento     TEXT,\n    descricao       TEXT,\n    detalhes        JSONB,\n    ip_origem       TEXT,\n    criado_em       TIMESTAMPTZ,\n    supabase_id     BIGINT,\n    sincronizado_em TIMESTAMPTZ DEFAULT NOW(),\n    origem          TEXT DEFAULT 'supabase'\n);",
+        "options": {}
+      },
+      "id": "b2c51bb1-b4e3-46c5-a54e-e7ea89f036ed",
+      "name": "2 — Tabelas workflow.*",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS referencia.curriculos (\n    id                       INTEGER PRIMARY KEY,\n    codigo                   VARCHAR,\n    curriculo_codigo         VARCHAR,\n    nome                     VARCHAR,\n    campus                   VARCHAR,\n    habilitacao              VARCHAR,\n    titulacao                VARCHAR,\n    diplomado_em             VARCHAR,\n    objetivo                 TEXT,\n    periodo_min_semestres    INTEGER,\n    periodo_max_semestres    INTEGER,\n    carga_horaria_ufsc_ha    INTEGER,\n    carga_horaria_cne_h      INTEGER,\n    carga_horaria_estagio_ha INTEGER,\n    aulas_semanais_min       INTEGER,\n    aulas_semanais_max       INTEGER,\n    coordenador              VARCHAR,\n    telefone                 VARCHAR,\n    ativo                    BOOLEAN,\n    updated_at               TIMESTAMPTZ,\n    updated_by               VARCHAR,\n    sincronizado_em          TIMESTAMPTZ DEFAULT NOW()\n);\n\nCREATE TABLE IF NOT EXISTS referencia.curriculo_disciplinas (\n    id               INTEGER PRIMARY KEY,\n    curriculo_id     INTEGER,\n    curriculo_codigo VARCHAR,\n    curso_codigo     VARCHAR,\n    codigo           VARCHAR,\n    nome             VARCHAR,\n    tipo             VARCHAR,\n    tipo_raw         VARCHAR,\n    carga_horaria_ha INTEGER,\n    aulas_semanais   INTEGER,\n    fase             INTEGER,\n    ementa           TEXT,\n    equivalentes     JSONB,\n    pre_requisitos   JSONB,\n    pre_ch           INTEGER,\n    ativo            BOOLEAN,\n    updated_at       TIMESTAMPTZ,\n    sincronizado_em  TIMESTAMPTZ DEFAULT NOW()\n);",
+        "options": {}
+      },
+      "id": "8c6030ee-68c7-4c97-95bd-46b055320210",
+      "name": "3 — Tabelas referencia.*",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS controle.sync_log (\n    id                      SERIAL PRIMARY KEY,\n    executado_em            TIMESTAMPTZ DEFAULT NOW(),\n    duracao_segundos        INTEGER,\n    linhas_sincronizadas    JSONB,\n    requerimentos_deletados INTEGER DEFAULT 0,\n    erros_encontrados       INTEGER DEFAULT 0,\n    status                  TEXT\n);\n\nCREATE TABLE IF NOT EXISTS controle.erros (\n    id              SERIAL PRIMARY KEY,\n    registrado_em   TIMESTAMPTZ DEFAULT NOW(),\n    sync_log_id     INTEGER REFERENCES controle.sync_log(id),\n    requerimento_id BIGINT,\n    descricao       TEXT,\n    detalhes        JSONB,\n    resolvido       BOOLEAN DEFAULT FALSE,\n    resolvido_em    TIMESTAMPTZ\n);",
+        "options": {}
+      },
+      "id": "c46178fb-4c96-4a83-9994-b4cb5e6af762",
+      "name": "4 — Tabelas controle.*",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "L8wMmRE5NncGqT04",
+          "name": "Postgres autosig"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "central.autosig@gmail.com",
+        "subject": "✅ AutoSIG — Banco PostgreSQL criado com sucesso",
+        "message": "<h2>✅ Banco PostgreSQL AutoSIG criado com sucesso</h2><p>Todos os schemas e tabelas foram criados e estão prontos para uso.</p><h3>O que foi criado:</h3><ul><li><b>workflow.usuarios</b></li><li><b>workflow.requerimentos</b></li><li><b>workflow.validacoes</b></li><li><b>workflow.disciplinas_cursadas</b></li><li><b>workflow.anexos</b></li><li><b>workflow.eventos_auditoria</b></li><li><b>referencia.curriculos</b></li><li><b>referencia.curriculo_disciplinas</b></li><li><b>controle.sync_log</b></li><li><b>controle.erros</b></li></ul><p>Próximo passo: ative o workflow <b>AutoSIG — 02 Sync Diário</b> para iniciar a sincronização automática.</p>",
+        "options": {}
+      },
+      "id": "c3cb477a-7a6d-4739-a49a-c9ef9308a032",
+      "name": "Email — Banco Criado",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "webhookId": "891e4823-4327-498e-b978-48a117eea3dd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ttHNqSUtrv2IFxIv",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Executar Manualmente": {
+      "main": [
+        [
+          {
+            "node": "1 — Criar Schemas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1 — Criar Schemas": {
+      "main": [
+        [
+          {
+            "node": "2 — Tabelas workflow.*",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2 — Tabelas workflow.*": {
+      "main": [
+        [
+          {
+            "node": "3 — Tabelas referencia.*",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3 — Tabelas referencia.*": {
+      "main": [
+        [
+          {
+            "node": "4 — Tabelas controle.*",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4 — Tabelas controle.*": {
+      "main": [
+        [
+          {
+            "node": "Email — Banco Criado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "795e9ff8-f107-498a-bb1f-efff5367f04b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f2db678a49916d695315f288bc9c208949bdfa17effed72f7d97aac6d880d0b"
+  },
+  "id": "n3JVLIT50jNc3D1t",
+  "tags": [
+    {
+      "name": "AutoSIG",
+      "id": "M3y8iYUb46spy8hK",
+      "updatedAt": "2026-06-29T21:37:26.654Z",
+      "createdAt": "2026-06-29T21:37:26.654Z"
+    }
+  ]
+}

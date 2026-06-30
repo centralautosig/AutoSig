@@ -1,0 +1,372 @@
+{
+  "name": "SIG — B: Mudança de Status (coordenação + aluno)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sig-status",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b6556680-d712-4585-9f06-6b585dbaa6e3",
+      "name": "Webhook — Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -944,
+        160
+      ],
+      "webhookId": "262cc541-daa6-48b5-b94e-c4a1862fbca1"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {}
+      },
+      "id": "f58d7931-b362-41e2-92d9-a04ea61f800e",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.novo_status }}",
+                    "rightValue": "parecer_coord",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "89192e2f-49ea-4af6-b275-3145d0a953fa"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "parecer_coord"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.novo_status }}",
+                    "rightValue": "concluido",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "0df2d050-dada-4a36-bc00-b181935eacdc"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "concluido"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6bb75b6d-001c-4e6f-bd62-3397b97db1d5",
+      "name": "Switch — novo_status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        -720,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const coord = $input.first().json;\nconst req = $('Webhook — Status').first().json.body;\n\nconst appUrl = 'https://sigv-2-8wj41mu1r-moniquer-ms-projects.vercel.app';\nconst linkCard = `${appUrl}/requerimento/${req.requerimento_id}`;\nconst tipo = req.tipo_requerimento === 'equivalencia' ? 'equivalência' : 'validação';\n\nreturn [{\n  json: {\n    to:      coord.email,\n    subject: `[SIG] Pedido de ${tipo} aguarda sua análise — ${req.aluno?.nome || ''}`,\n    html: `\n<p>Prezado(a) ${coord.nome || 'Coordenador(a)'},</p>\n<p>Um pedido de <strong>${tipo} de disciplinas</strong> do seu curso foi encaminhado para análise da coordenação.</p>\n\n<table style=\"border-collapse:collapse;font-family:sans-serif;font-size:14px\">\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Nº do processo</td><td><strong>#${req.numero_processo}</strong></td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Aluno</td><td>${req.aluno?.nome || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Matrícula</td><td>${req.aluno?.matricula || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Curso</td><td>${req.aluno?.curso || '—'}</td></tr>\n  <tr><td style=\"padding:4px 12px 4px 0;color:#64748b\">Tipo</td><td>${tipo.charAt(0).toUpperCase() + tipo.slice(1)}</td></tr>\n</table>\n\n<p>Acesse o painel para registrar seu parecer e gerar o formulário oficial.</p>\n<p>\n  <a href=\"${linkCard}\" style=\"background:#00499f;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold\">→ Analisar pedido</a>\n</p>\n<p style=\"color:#94a3b8;font-size:12px\">Sistema SIG — UFSC Araranguá</p>\n    `\n  }\n}];\n"
+      },
+      "id": "d6534e5b-d42e-4fbf-b59a-e32802057e5e",
+      "name": "Montar Email Coordenação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "9042a817-8357-486b-932c-4f6df05d1674",
+      "name": "Gmail — Notificar Coordenador",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        32
+      ],
+      "webhookId": "92a9d595-1cb4-4b14-821b-f9daea9c0b7e",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DMtbQ4CZhcE6bzLv",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $input.first().json.body;\nconst tipo = req.tipo_requerimento === 'equivalencia' ? 'Equivalência' : 'Validação';\nconst SIG_EMAIL = 'sig.cts.ara@contato.ufsc.br';\n\n// Formata lista de decisões\nconst decisoes = (req.decisoes || []);\nconst linhasDecisoes = decisoes.map(d => {\n  const aprovado = d.decisao === 'aprovado';\n  const icone  = aprovado ? '✅' : '❌';\n  const status = aprovado ? 'DEFERIDO' : 'INDEFERIDO';\n  const cor    = aprovado ? '#15803d' : '#b91c1c';\n  const bgLinha = aprovado ? '#f0fdf4' : '#fef2f2';\n  const extras = [];\n  if (d.mencao) extras.push(`Menção: <strong>${d.mencao}</strong>`);\n  if (d.nota !== null && d.nota !== undefined) extras.push(`Nota: <strong>${d.nota}</strong>`);\n  const extrasStr = extras.length ? `<br><span style=\"font-size:12px;color:#64748b\">${extras.join(' &nbsp;|&nbsp; ')}</span>` : '';\n  return `<tr style=\"background:${bgLinha}\">\n    <td style=\"padding:10px 8px;font-size:16px;text-align:center;width:32px\">${icone}</td>\n    <td style=\"padding:10px 12px\">\n      <span style=\"font-family:monospace;font-weight:700;color:#00499f;font-size:12px\">${d.ufsc_codigo || ''}</span>\n      <span style=\"font-size:13px;color:#1e293b;margin-left:6px\">${d.ufsc_nome || ''}</span>\n      ${extrasStr}\n    </td>\n    <td style=\"padding:10px 12px;font-weight:700;color:${cor};font-size:13px;white-space:nowrap\">${status}</td>\n  </tr>`;\n}).join('');\n\nconst tabelaDecisoes = decisoes.length > 0\n  ? `<table style=\"border-collapse:collapse;width:100%;font-family:sans-serif;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0\">\n      <thead>\n        <tr style=\"background:#f1f5f9\">\n          <th style=\"padding:8px;width:32px\"></th>\n          <th style=\"padding:8px 12px;text-align:left;font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:.05em\">Disciplina UFSC</th>\n          <th style=\"padding:8px 12px;text-align:left;font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:.05em\">Resultado</th>\n        </tr>\n      </thead>\n      <tbody>${linhasDecisoes}</tbody>\n    </table>`\n  : '<p style=\"color:#64748b\">Nenhuma decisão registrada.</p>';\n\nconst observacoes = req.observacoes\n  ? `<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin:0;font-size:13px;color:#475569;line-height:1.7;white-space:pre-wrap\">${req.observacoes}</div>`\n  : '';\n\nreturn [{\n  json: {\n    to:      req.aluno?.email,\n    subject: `[UFSC SIG] Resultado do seu pedido de ${tipo} — Processo ${req.numero_processo || '#' + req.requerimento_id}`,\n    html: `\n<div style=\"font-family:sans-serif;max-width:600px;margin:0 auto;color:#1e293b\">\n\n  <!-- Cabeçalho -->\n  <div style=\"background:#00499f;border-radius:10px 10px 0 0;padding:24px 28px\">\n    <div style=\"color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-bottom:4px\">Sistema SIG · UFSC Araranguá</div>\n    <div style=\"color:#fff;font-size:20px;font-weight:700\">Resultado do pedido de ${tipo}</div>\n  </div>\n\n  <!-- Corpo -->\n  <div style=\"border:1px solid #e2e8f0;border-top:none;border-radius:0 0 10px 10px;padding:28px\">\n\n    <p style=\"margin:0 0 20px;font-size:15px\">Prezado(a) <strong>${req.aluno?.nome || 'Aluno(a)'}</strong>,</p>\n    <p style=\"margin:0 0 24px;font-size:14px;color:#475569\">Seu pedido de <strong>${tipo} de Disciplinas</strong> foi analisado pela coordenação do curso. Confira o resultado abaixo.</p>\n\n    <!-- Dados do processo -->\n    <div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin-bottom:24px\">\n      <table style=\"font-size:13px;border-collapse:collapse;width:100%\">\n        <tr>\n          <td style=\"padding:4px 16px 4px 0;color:#64748b;white-space:nowrap\">Nº do processo</td>\n          <td style=\"padding:4px 0;font-weight:700;font-family:monospace\">${req.numero_processo || '—'}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 16px 4px 0;color:#64748b\">Matrícula</td>\n          <td style=\"padding:4px 0\">${req.aluno?.matricula || '—'}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:4px 16px 4px 0;color:#64748b\">Curso</td>\n          <td style=\"padding:4px 0\">${req.aluno?.curso || '—'}</td>\n        </tr>\n      </table>\n    </div>\n\n    <!-- Resultado por disciplina -->\n    <div style=\"font-weight:700;font-size:14px;margin-bottom:10px\">Resultado por disciplina</div>\n    ${tabelaDecisoes}\n\n    ${observacoes ? `\n    <div style=\"font-weight:700;font-size:14px;margin:24px 0 10px\">Observações da coordenação</div>\n    ${observacoes}` : ''}\n\n    <!-- Contato -->\n    <div style=\"margin-top:28px;padding-top:20px;border-top:1px solid #f1f5f9;font-size:13px;color:#475569\">\n      Em caso de dúvidas, entre em contato com a SIG:<br>\n      <a href=\"mailto:${SIG_EMAIL}\" style=\"color:#00499f;font-weight:600\">${SIG_EMAIL}</a>\n    </div>\n\n    <p style=\"color:#94a3b8;font-size:11px;margin:20px 0 0\">Sistema SIG — UFSC Araranguá · Este é um e-mail automático.</p>\n  </div>\n</div>\n    `\n  }\n}];"
+      },
+      "id": "647580d9-1d65-4bfa-89e9-90272b7cf5a4",
+      "name": "Montar Email Aluno",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -464,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "19638aeb-be18-4684-a2af-8c80ee9c7ee7",
+      "name": "Gmail — Notificar Aluno",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        288
+      ],
+      "webhookId": "3c058bf8-41f1-460a-931a-a5445d190af5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DMtbQ4CZhcE6bzLv",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/usuarios",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "perfil",
+              "value": "eq.coordenacao"
+            },
+            {
+              "name": "curso",
+              "value": "=eq.{{ $json.body.aluno.curso }}"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            },
+            {
+              "name": "select",
+              "value": "email,nome,curso"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "=SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "236988fc-993b-49ac-a48f-ec47983a9a61",
+      "name": "Buscar Coordenador do Curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -480,
+        32
+      ],
+      "alwaysOutputData": true
+    }
+  ],
+  "pinData": {
+    "Webhook — Status": [
+      {
+        "json": {
+          "headers": {
+            "connection": "keep-alive",
+            "host": "n8n.pide.ufsc.br",
+            "x-forwarded-scheme": "https",
+            "x-forwarded-proto": "https",
+            "x-forwarded-for": "201.76.2.144",
+            "x-real-ip": "201.76.2.144",
+            "content-length": "543",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+            "sec-ch-ua": "\"Google Chrome\";v=\"149\", \"Chromium\";v=\"149\", \"Not)A;Brand\";v=\"24\"",
+            "content-type": "application/json",
+            "sec-ch-ua-mobile": "?0",
+            "accept": "*/*",
+            "origin": "http://localhost:5173",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-dest": "empty",
+            "referer": "http://localhost:5173/",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "accept-language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "requerimento_id": 17,
+            "protocolo": null,
+            "numero_processo": "123456789",
+            "tipo_requerimento": "validacao",
+            "status_anterior": "parecer_coord",
+            "novo_status": "concluido",
+            "timestamp": "2026-06-29T04:05:31.171Z",
+            "aluno": {
+              "nome": "Monique R Moraes",
+              "email": "moniquedemoraes@hotmail.com",
+              "matricula": "19102195",
+              "curso": "Engenharia de Computação"
+            },
+            "decisoes": [
+              {
+                "ufsc_codigo": "DEC007",
+                "ufsc_nome": "Disciplina UFSC",
+                "decisao": "aprovado",
+                "mencao": null,
+                "nota": 9
+              }
+            ],
+            "observacoes": "DEC007 Disciplina UFSC / 1234 Disciplina 1 / IFSC (72h) — DEFERIDO. Nota: 9.0."
+          },
+          "webhookUrl": "https://n8n.pide.ufsc.br/webhook/sig-status",
+          "executionMode": "production"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook — Status": {
+      "main": [
+        [
+          {
+            "node": "Switch — novo_status",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch — novo_status": {
+      "main": [
+        [
+          {
+            "node": "Buscar Coordenador do Curso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar Email Aluno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Email Coordenação": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Notificar Coordenador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Email Aluno": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Notificar Aluno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Coordenador do Curso": {
+      "main": [
+        [
+          {
+            "node": "Montar Email Coordenação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "EoAXIlVQeJhqNDN5",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "ca530bc2-a167-4597-be29-9b165abd4390",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a5cdf96f7b6a04189e6639e96fc53903cc35dde130d922c9aa9a66dc9b5efe94"
+  },
+  "nodeGroups": [],
+  "id": "XjAul7HgX1A86fox",
+  "tags": []
+}

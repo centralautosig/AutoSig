@@ -1,0 +1,526 @@
+{
+  "name": "SIG — D: Análise de IA (Gemini)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sig-analise-ia",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "eb40991f-5131-449a-be66-76163c2bc680",
+      "name": "Webhook — Análise IA",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -992,
+        -160
+      ],
+      "webhookId": "fb482287-f73a-4fbb-8ff6-061776790105"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {}
+      },
+      "id": "e25af96a-757d-4b49-98af-358a450c0472",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -784,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?id=eq.{{ $json.body.requerimento_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"status\": \"em_revisao_ia\" }",
+        "options": {}
+      },
+      "id": "ad23e85b-1dc6-41a7-bdd9-0c09140072fd",
+      "name": "Marcar em_revisao_ia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -784,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/curriculos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "nome",
+              "value": "=ilike.*{{ $('Webhook — Análise IA').first().json.body.curso }}*"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            },
+            {
+              "name": "select",
+              "value": "id"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer SUPABASE_SERVICE_ROLE_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5df74371-d664-4ea1-b1fa-d48d265eec58",
+      "name": "Buscar Currículo do Curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -544,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/curriculo_disciplinas",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "curriculo_id",
+              "value": "=eq.{{ $('Buscar Currículo do Curso').first().json.id }}"
+            },
+            {
+              "name": "codigo",
+              "value": "=in.({{ $('Webhook — Análise IA').first().json.body.validacoes.map(v => v.disciplina_ufsc.codigo.toUpperCase()).join(',') }})"
+            },
+            {
+              "name": "select",
+              "value": "codigo,nome,carga_horaria_ha,ementa"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer SUPABASE_SERVICE_ROLE_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "92ff1e2b-4cd9-456b-8e60-e299e97300f8",
+      "name": "Buscar Disciplinas UFSC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -544,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body        = $('Webhook — Análise IA').first().json.body;\nconst disciplinas = $('Buscar Disciplinas UFSC').all().map(i => i.json);\n\n// Indexa disciplinas UFSC por código\nconst mapaUFSC = {};\nfor (const d of disciplinas) {\n  mapaUFSC[d.codigo?.toUpperCase()] = d;\n}\n\n// Monta bloco de cada validação\nconst blocos = body.validacoes.map((v, i) => {\n  const ufscCodigo = v.disciplina_ufsc.codigo?.toUpperCase();\n  const ufsc       = mapaUFSC[ufscCodigo] || {};\n\n  const chUFSC      = ufsc.carga_horaria_ha ?? '?';\n  const ementaUFSC  = ufsc.ementa           || 'Não disponível no currículo';\n\n  const cursadasBloco = v.disciplinas_cursadas.map((c, j) => {\n    const ementa = c.ementa ? c.ementa.trim() : 'Não informada pelo aluno';\n    return [\n      `  Disciplina cursada ${j + 1}:`,\n      `    Código:        ${c.codigo        || 'não informado'}`,\n      `    Nome:          ${c.nome          || 'não informado'}`,\n      `    Carga Horária: ${c.carga_horaria || '?'}h`,\n      `    Créditos:      ${c.creditos      || '?'}`,\n      `    Ementa:        ${ementa}`,\n    ].join('\\n');\n  }).join('\\n');\n\n  return [\n    `=== VALIDAÇÃO ${i + 1} (${v.tipo === 'interna' ? 'UFSC→UFSC' : 'Externa'}) ===`,\n    `Disciplina UFSC alvo:`,\n    `  Código:        ${v.disciplina_ufsc.codigo}`,\n    `  Nome:          ${v.disciplina_ufsc.nome}`,\n    `  Carga Horária: ${chUFSC}h`,\n    `  Ementa:\\n    ${ementaUFSC}`,\n    ``,\n    `Disciplina(s) cursada(s):`,\n    cursadasBloco,\n    ``,\n    `Justificativa do aluno: ${v.justificativa || 'Não informada'}`,\n  ].join('\\n');\n}).join('\\n\\n');\n\nconst prompt = `\nVocê é um assistente especializado em análise de equivalência e validação de disciplinas universitárias.\nAnalise cada validação e retorne uma avaliação técnica objetiva e imparcial.\n\nCURSO: ${body.curso}\nTIPO DE PEDIDO: ${body.tipo_requerimento}\n\n${blocos}\n\nRetorne APENAS um JSON válido (sem markdown, sem explicações fora do JSON) com esta estrutura exata:\n{\n  \"validacoes\": [\n    {\n      \"indice\": 1,\n      \"veredicto\": \"aprovado|rejeitar|revisar\",\n      \"confianca\": 0.0,\n      \"carga_horaria_ok\": true,\n      \"creditos_ok\": true,\n      \"ementa_presente\": true,\n      \"compatibilidade_ementa\": \"baixa|media|alta\",\n      \"justificativa_adequada\": true,\n      \"motivo\": \"explicação objetiva em 1-2 frases\",\n      \"pontos_atencao\": []\n    }\n  ],\n  \"resumo\": {\n    \"veredicto\": \"aprovado|parcial|rejeitar|revisar\",\n    \"confianca\": 0.0,\n    \"complexidade\": \"baixa|media|alta\",\n    \"observacoes\": \"parágrafo de 2-3 frases para a equipe de triagem\"\n  }\n}\n\nRegras:\n- veredicto \"aprovado\": ementa compatível, CH e créditos suficientes\n- veredicto \"rejeitar\": ementa incompatível ou CH/créditos claramente insuficientes\n- veredicto \"revisar\": dúvida técnica, falta de informação, ou caso limítrofe\n- confianca: 0.9+ apenas quando a análise é inequívoca; use 0.5-0.7 para casos duvidosos\n- justificativa_adequada: null quando não havia justificativa\n- pontos_atencao: lista de aspectos que o analista humano deve verificar\n`;\n\nreturn [{ json: { prompt, requerimento_id: body.requerimento_id } }];\n"
+      },
+      "id": "b0b93ef2-f434-4786-9d96-2173da2d7386",
+      "name": "Montar Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=AIzaSyARGawBXdRgqflAcpfsXKAakh2tCaJLuZA",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\"parts\": [{\"text\": {{ JSON.stringify($json.prompt) }}}]}],\n  \"generationConfig\": {\n    \"responseMimeType\": \"application/json\",\n    \"temperature\": 0.1,\n    \"maxOutputTokens\": 2048\n  }\n}",
+        "options": {}
+      },
+      "id": "85953ee7-3519-4317-9124-af693a91f93b",
+      "name": "Chamar Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiResp     = $input.first().json;\nconst requerimentoId = $('Montar Prompt').first().json.requerimento_id;\n\nlet analise;\ntry {\n  const texto = geminiResp.content?.parts?.[0]?.text;\n  if (!texto) throw new Error('Resposta vazia do Gemini');\n  analise = JSON.parse(texto);\n} catch (err) {\n  return [{\n    json: {\n      requerimento_id: requerimentoId,\n      sumario_ia: {\n        erro:        true,\n        mensagem:    err.message,\n        veredicto:   'revisar',\n        confianca:   0,\n        observacoes: 'Análise automática falhou — revisar manualmente.',\n      },\n      sumario_ia_modelo: 'gemini-1.5-flash',\n      sumario_ia_em:     new Date().toISOString(),\n    }\n  }];\n}\n\nconst resumo = analise.resumo || {};\n\nreturn [{\n  json: {\n    requerimento_id:   requerimentoId,\n    sumario_ia: {\n      veredicto:    resumo.veredicto    || 'revisar',\n      confianca:    resumo.confianca    || 0,\n      complexidade: resumo.complexidade || 'media',\n      observacoes:  resumo.observacoes  || '',\n      validacoes:   analise.validacoes  || [],\n    },\n    sumario_ia_modelo: 'gemini-1.5-flash',\n    sumario_ia_em:     new Date().toISOString(),\n  }\n}];"
+      },
+      "id": "7ff74d87-034f-4ce6-963a-9a98648afa10",
+      "name": "Parsear Resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?id=eq.{{ $json.requerimento_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"sumario_ia\":       {{ JSON.stringify($json.sumario_ia) }},\n  \"sumario_ia_modelo\": \"{{ $json.sumario_ia_modelo }}\",\n  \"sumario_ia_em\":    \"{{ $json.sumario_ia_em }}\"\n}",
+        "options": {}
+      },
+      "id": "9f6ca979-a883-4c54-8789-4b1667c5d8ba",
+      "name": "Salvar sumario_ia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        768,
+        -352
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://sygcnmuyhfacujmsaeus.supabase.co/rest/v1/requerimentos?id=eq.{{ $('Parsear Resposta').first().json.requerimento_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"status\": \"triagem_sig\" }",
+        "options": {}
+      },
+      "id": "008648bc-36c2-4b13-8960-ef526d2944eb",
+      "name": "Marcar triagem_sig",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        768,
+        -192
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -176,
+        -272
+      ],
+      "id": "da32f6f9-358d-4cea-befc-c4fbe4bf1445",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        256,
+        -272
+      ],
+      "id": "c249717f-18dd-42f4-9cd6-7ccda438fcc6",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "7PUnocbx0EyaPXZU",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Webhook — Análise IA": [
+      {
+        "json": {
+          "headers": {
+            "connection": "keep-alive",
+            "host": "n8n.pide.ufsc.br",
+            "x-forwarded-scheme": "https",
+            "x-forwarded-proto": "https",
+            "x-forwarded-for": "201.76.2.144",
+            "x-real-ip": "201.76.2.144",
+            "content-length": "938",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+            "sec-ch-ua": "\"Google Chrome\";v=\"149\", \"Chromium\";v=\"149\", \"Not)A;Brand\";v=\"24\"",
+            "content-type": "application/json",
+            "sec-ch-ua-mobile": "?0",
+            "accept": "*/*",
+            "origin": "http://localhost:5173",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-dest": "empty",
+            "referer": "http://localhost:5173/",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "accept-language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "requerimento_id": 20,
+            "curso": "Engenharia de Computação",
+            "tipo_requerimento": "validacao",
+            "validacoes": [
+              {
+                "indice": 1,
+                "tipo": "interna",
+                "disciplina_ufsc": {
+                  "codigo": "DEC7546",
+                  "nome": "Circuitos Digitais"
+                },
+                "justificativa": "mudança de curriculo",
+                "disciplinas_cursadas": [
+                  {
+                    "codigo": "ARA7501",
+                    "nome": "Circuitos Digitais",
+                    "carga_horaria": "72",
+                    "creditos": "4",
+                    "ementa": "A disciplina aborda os fundamentos de sistemas numéricos e operações em diferentes bases, a aplicação da álgebra de Boole e seus teoremas na simplificação de expressões, o estudo das portas lógicas e sua utilização em circuitos combinacionais, técnicas de minimização de hardware, além da implementação de dispositivos elementares de memória como latches e flip-flops. Também contempla o desenvolvimento de circuitos sequenciais e módulos básicos, finalizando com práticas em ambiente de simulação para validação e análise dos projetos digitais."
+                  }
+                ]
+              }
+            ]
+          },
+          "webhookUrl": "https://n8n.pide.ufsc.br/webhook/sig-analise-ia",
+          "executionMode": "production"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook — Análise IA": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Marcar em_revisao_ia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar em_revisao_ia": {
+      "main": [
+        [
+          {
+            "node": "Buscar Currículo do Curso",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Buscar Disciplinas UFSC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Disciplinas UFSC": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Montar Prompt": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chamar Gemini": {
+      "main": [
+        []
+      ]
+    },
+    "Parsear Resposta": {
+      "main": [
+        [
+          {
+            "node": "Salvar sumario_ia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Marcar triagem_sig",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Currículo do Curso": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Montar Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Parsear Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f6fd3467-1a18-4742-88a9-6486af455cd8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a5cdf96f7b6a04189e6639e96fc53903cc35dde130d922c9aa9a66dc9b5efe94"
+  },
+  "nodeGroups": [],
+  "id": "6U2pmWocJNuR4zxb",
+  "tags": []
+}
